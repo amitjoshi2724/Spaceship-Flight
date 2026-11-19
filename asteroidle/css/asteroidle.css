@@ -20,7 +20,7 @@
   gap: clamp(6px, 1.2vw, 12px);
   z-index: 30;
   pointer-events: none;
-  overflow: hidden;
+  overflow: visible;
 }
 
 #hud.asteroidle-hud .hud-left {
@@ -166,8 +166,17 @@
 }
 
 @keyframes pipPulse {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 8px rgba(0, 240, 255, 0.4); }
-  50% { transform: scale(1.08); box-shadow: 0 0 14px rgba(0, 240, 255, 0.8); }
+
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 8px rgba(0, 240, 255, 0.4);
+  }
+
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 14px rgba(0, 240, 255, 0.8);
+  }
 }
 
 .mode-btn {
@@ -263,7 +272,8 @@
   -webkit-backdrop-filter: blur(4px);
 }
 
-.finetune-pill:hover, .finetune-pill:active {
+.finetune-pill:hover,
+.finetune-pill:active {
   background: rgba(56, 189, 248, 0.3);
   border-color: #00f0ff;
   color: #ffffff;
@@ -305,7 +315,8 @@
   -webkit-backdrop-filter: blur(4px);
 }
 
-.ctrl-pill:hover, .ctrl-pill:active {
+.ctrl-pill:hover,
+.ctrl-pill:active {
   background: rgba(56, 189, 248, 0.3);
   border-color: #00f0ff;
   color: #ffffff;
@@ -352,8 +363,15 @@
 }
 
 @keyframes resultSlideUp {
-  from { transform: translateY(20px) scale(0.95); opacity: 0; }
-  to { transform: translateY(0) scale(1); opacity: 1; }
+  from {
+    transform: translateY(20px) scale(0.95);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
 }
 
 .result-headline {
@@ -423,9 +441,12 @@
 }
 
 @keyframes pulseNextBtn {
-  0%, 100% {
+
+  0%,
+  100% {
     box-shadow: 0 0 20px rgba(56, 189, 248, 0.4), inset 0 0 10px rgba(255, 255, 255, 0.2);
   }
+
   50% {
     box-shadow: 0 0 35px rgba(56, 189, 248, 0.8), inset 0 0 18px rgba(255, 255, 255, 0.35);
   }
@@ -436,7 +457,8 @@
    ========================================================================== */
 
 /* 1. Mobile Landscape & Compact Viewports (iPhone, Android in landscape, small windows) */
-@media (max-width: 1100px), (max-height: 540px) {
+@media (max-width: 1100px),
+(max-height: 540px) {
   #hud.asteroidle-hud {
     padding: max(4px, env(safe-area-inset-top, 4px)) max(8px, env(safe-area-inset-right, 8px)) 4px max(8px, env(safe-area-inset-left, 8px));
     gap: clamp(4px, 1vw, 8px);
@@ -450,18 +472,22 @@
     height: 28px;
     box-sizing: border-box;
   }
+
   .arcade-back-btn .btn-text {
     display: none !important;
   }
+
   .puzzle-stat {
     padding: 2px 6px;
     height: 28px;
     box-sizing: border-box;
     justify-content: center;
   }
+
   .puzzle-stat .date-value {
     display: none !important;
   }
+
   .puzzle-stat .hud-label {
     font-size: 9px;
     letter-spacing: 0.5px;
@@ -475,21 +501,26 @@
     flex-shrink: 1;
     min-width: 0;
   }
+
   .score-substat .hud-label {
     font-size: 7.5px;
     letter-spacing: 0.5px;
   }
+
   .score-substat .hud-value {
     font-size: 12px;
   }
+
   .score-divider {
     height: 16px;
     margin: 0 1px;
   }
+
   .round-pips {
     gap: 3px;
     margin-left: 2px;
   }
+
   .round-pip {
     width: 16px;
     height: 16px;
@@ -501,17 +532,21 @@
   #hud.asteroidle-hud .hud-right {
     gap: 4px;
   }
+
   .mode-segmented-toggle {
     padding: 2px;
     gap: 2px;
   }
+
   .mode-toggle-btn {
     padding: 4px 6px;
     font-size: 10px;
   }
+
   .mode-toggle-btn .mode-label {
     display: none !important;
   }
+
   .mode-toggle-btn .mode-icon {
     font-size: 12px;
     line-height: 1;
@@ -536,20 +571,25 @@
     padding: 2px 4px;
     gap: 2px;
   }
+
   .user-display-name {
     display: none !important;
   }
+
   .dropdown-caret {
     font-size: 7px;
     margin-left: 1px;
   }
+
   .google-btn {
     height: 28px;
     padding: 0 6px;
   }
+
   .google-btn-text {
     display: none !important;
   }
+
   .google-btn svg {
     margin-right: 0 !important;
   }
@@ -566,10 +606,12 @@
     border-radius: 5px;
     margin-bottom: 1px;
   }
+
   .badge-sublabel {
     font-size: 7.5px;
     letter-spacing: 0.5px;
   }
+
   .angle-readout {
     font-size: 12px;
     min-width: 36px;
@@ -579,6 +621,7 @@
     gap: 4px;
     margin-bottom: 2px;
   }
+
   .finetune-pill {
     padding: 3px 6px;
     font-size: 9.5px;
@@ -588,6 +631,7 @@
   .touch-rot-row {
     gap: 6px;
   }
+
   .ctrl-btn.loop-btn {
     width: clamp(46px, 12.5vh, 58px);
     height: clamp(46px, 12.5vh, 58px);
@@ -597,12 +641,14 @@
     gap: 4px;
     margin-bottom: 2px;
   }
+
   .ctrl-pill {
     padding: 3px 6px;
     font-size: 9px;
     gap: 3px;
     border-radius: 5px;
   }
+
   .ctrl-pill svg {
     width: 12px;
     height: 12px;
@@ -613,10 +659,12 @@
     height: clamp(52px, 14vh, 64px);
     border-radius: 14px;
   }
+
   .ctrl-btn.action-btn.fire-btn svg {
     width: 22px;
     height: 22px;
   }
+
   .ctrl-btn.action-btn.fire-btn .btn-subtext {
     font-size: 7.5px;
   }
@@ -628,12 +676,15 @@
     gap: 3px;
     padding: max(3px, env(safe-area-inset-top, 3px)) max(6px, env(safe-area-inset-right, 6px)) 3px max(6px, env(safe-area-inset-left, 6px));
   }
+
   #hud.asteroidle-hud .hud-left {
     gap: 3px;
   }
+
   #hud.asteroidle-hud .hud-right {
     gap: 3px;
   }
+
   #hud.asteroidle-hud .hud-btn {
     width: 26px;
     height: 26px;
@@ -641,38 +692,47 @@
     max-width: 26px;
     font-size: 11px;
   }
+
   .arcade-back-btn {
     width: 26px;
     height: 26px;
     padding: 0;
     justify-content: center;
   }
+
   .puzzle-stat {
     padding: 1px 4px;
     height: 26px;
   }
+
   .puzzle-stat .hud-label {
     font-size: 8px;
   }
+
   .mode-toggle-btn {
     padding: 3px 5px;
   }
+
   .user-profile-badge {
     height: 26px;
     padding: 0 4px;
   }
+
   .round-tracker-container {
     padding: 2px 4px;
     gap: 3px;
   }
+
   .round-pip {
     width: 15px;
     height: 15px;
     font-size: 8px;
   }
+
   .score-substat .hud-label {
     font-size: 7px;
   }
+
   .score-substat .hud-value {
     font-size: 10.5px;
   }
@@ -714,10 +774,12 @@
     bottom: max(20px, env(safe-area-inset-bottom, 20px));
     padding: 0 16px;
   }
+
   .ctrl-btn.loop-btn {
     width: 64px;
     height: 64px;
   }
+
   .ctrl-btn.action-btn.fire-btn {
     width: 68px;
     height: 68px;
@@ -729,31 +791,37 @@
   #hud.asteroidle-hud .hud-right {
     gap: 3px;
   }
+
   #hud.asteroidle-hud .hud-btn {
     width: 26px;
     height: 26px;
     min-width: 26px;
     font-size: 12px;
   }
+
   .round-tracker-container {
     max-width: 290px;
     padding: 2px 6px;
     gap: 4px;
   }
+
   .round-pip {
     width: 15px;
     height: 15px;
     font-size: 8px;
   }
+
   .finetune-pill {
     padding: 3px 5px;
     font-size: 9px;
     min-width: 24px;
   }
+
   .ctrl-btn.loop-btn {
     width: 56px;
     height: 56px;
   }
+
   .ctrl-btn.action-btn.fire-btn {
     width: 60px;
     height: 60px;
@@ -842,7 +910,7 @@
   font-size: 13px;
   font-weight: 600;
   color: #111827;
-  white-space: nowrap;
+  i white-space: nowrap;
   max-width: 130px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1082,4 +1150,3 @@
   cursor: not-allowed !important;
   pointer-events: none !important;
 }
-

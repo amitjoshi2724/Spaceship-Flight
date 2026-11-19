@@ -1004,6 +1004,7 @@ onAuthChange(async (user) => {
 
 const CANONICAL_W = 1600;
 const CANONICAL_H = 900;
+const MIN_CAMERA_ZOOM = 0.35;
 
 class AsteroidleEngine {
     constructor(canvas, onRoundComplete) {
@@ -1094,6 +1095,10 @@ class AsteroidleEngine {
         this.screenShake = 0;
         this.isCompleted = false;
 
+        // Dynamic camera zoom for off-screen intercepts (1.0 = normal canonical view)
+        this.cameraZoom = 1.0;
+        this.cameraTargetZoom = 1.0;
+
         // Animation
         this.animId = null;
         this.lastTime = performance.now();
@@ -1153,6 +1158,69 @@ class AsteroidleEngine {
         this.viewScale = Math.min(targetW / CANONICAL_W, targetH / CANONICAL_H);
         this.viewOffsetX = (targetW - CANONICAL_W * this.viewScale) * 0.5;
         this.viewOffsetY = (targetH - CANONICAL_H * this.viewScale) * 0.5;
+    }
+
+    resetCamera() {
+        this.cameraZoom = 1.0;
+        this.cameraTargetZoom = 1.0;
+    }
+
+    getEffectiveTransform() {
+        const z = this.cameraZoom || 1.0;
+        const baseScale = this.viewScale || 1.0;
+        const scale = baseScale * z;
+        const offsetX = this.viewOffsetX + (this.width * baseScale) * 0.5 * (1 - z);
+        const offsetY = this.viewOffsetY + (this.height * baseScale) * 0.5 * (1 - z);
+        return { scale, offsetX, offsetY };
+    }
+
+    isInsideCanonicalBounds(x, y, pad = 0) {
+        return x >= -pad && x <= this.width + pad && y >= -pad && y <= this.height + pad;
+    }
+
+    isInsideZoomedBounds(x, y, zoom = this.cameraZoom, pad = 0) {
+        const z = Math.max(MIN_CAMERA_ZOOM, zoom || 1.0);
+        const halfW = (this.width * 0.5) / z;
+        const halfH = (this.height * 0.5) / z;
+        const cx = this.width * 0.5;
+        const cy = this.height * 0.5;
+        return (
+            x >= cx - halfW - pad &&
+            x <= cx + halfW + pad &&
+            y >= cy - halfH - pad &&
+            y <= cy + halfH + pad
+        );
+    }
+
+    updateCameraZoom(dtSteps) {
+        if (!this.rock || this.rock.popped || this.isCompleted) return;
+
+        const R = this.rock.radius || 25;
+        const isRockOffScreen = (
+            this.rock.x - R < 0 ||
+            this.rock.x + R > this.width ||
+            this.rock.y - R < 0 ||
+            this.rock.y + R > this.height
+        );
+
+        // Only zoom out for off-screen cases (or continue tracking if already zoomed out in this round)
+        if (isRockOffScreen || this.cameraTargetZoom < 1.0) {
+            const halfW = this.width * 0.5;
+            const halfH = this.height * 0.5;
+            const pad = R + 70;
+            const needX = Math.abs(this.rock.x - halfW) + pad;
+            const needY = Math.abs(this.rock.y - halfH) + pad;
+            const reqZoom = Math.min(1.0, halfW / Math.max(1, needX), halfH / Math.max(1, needY));
+            this.cameraTargetZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(this.cameraTargetZoom, reqZoom));
+        }
+
+        if (Math.abs(this.cameraZoom - this.cameraTargetZoom) > 0.001) {
+            const lerpAlpha = 1 - Math.pow(0.88, Math.max(0.1, dtSteps));
+            this.cameraZoom += (this.cameraTargetZoom - this.cameraZoom) * lerpAlpha;
+            if (Math.abs(this.cameraZoom - this.cameraTargetZoom) < 0.001) {
+                this.cameraZoom = this.cameraTargetZoom;
+            }
+        }
     }
 
     setSound(enabled) {
@@ -1222,6 +1290,7 @@ class AsteroidleEngine {
             this.interceptBullet = null;
             this.testBullets = [];
             this.trajectory = [];
+            this.resetCamera();
         }
         this.updateControlsState();
     }
@@ -1256,6 +1325,7 @@ class AsteroidleEngine {
      */
     loadChallenge(challenge) {
         this.isCompleted = false;
+        this.resetCamera();
         this.updateControlsState();
         this.challenge = challenge;
         this.testBullets = [];
@@ -1335,6 +1405,7 @@ class AsteroidleEngine {
         if (this.isCompleted) return;
         if (!force && (this.state === 'FIRING' || this.state === 'RESOLVED')) return;
         if (!this.rockInitialState) return;
+        this.resetCamera();
         this.state = 'PREVIEW';
         this.isPlayingClip = true;
         this.clipFrame = 0;
@@ -1441,8 +1512,9 @@ class AsteroidleEngine {
             const clientY = e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
             const screenX = clientX - rect.left;
             const screenY = clientY - rect.top;
-            const px = (screenX - this.viewOffsetX) / (this.viewScale || 1);
-            const py = (screenY - this.viewOffsetY) / (this.viewScale || 1);
+            const { scale, offsetX, offsetY } = this.getEffectiveTransform();
+            const px = (screenX - offsetX) / (scale || 1);
+            const py = (screenY - offsetY) / (scale || 1);
             this.aimAtPoint(px, py);
         };
 
@@ -1684,6 +1756,7 @@ class AsteroidleEngine {
             this.rock.x = this.rockInitialState.x + this.rockInitialState.dx * this.clipFrame;
             this.rock.y = this.rockInitialState.y + this.rockInitialState.dy * this.clipFrame;
             this.rock.rotation = this.rockInitialState.rotation + this.rockInitialState.rotSpeed * this.clipFrame;
+            this.updateCameraZoom(dtSteps);
             return;
         }
 
@@ -1725,24 +1798,44 @@ class AsteroidleEngine {
                 this.minSurfaceDistance = 0;
                 this.screenShake = 18;
                 this.lastImpactPos = { x: b.x, y: b.y };
+                this.updateCameraZoom(dtSteps);
                 this.resolveRound(true);
                 return;
             }
 
             // Evaluate closed-form relative-frame Closest Point of Approach (t_CPA, d_CPA)
-            // Keep tracking even off-screen while t_CPA > 0 (bullet and rock are still converging)
+            // Keep tracking even off-screen while t_CPA > 0 and within mathematical/zoom bounds
+            const R = this.rock.radius || 25;
+            const relX = b.x - this.rock.x;
+            const relY = b.y - this.rock.y;
+            const relVx = b.dx - this.rock.dx;
+            const relVy = b.dy - this.rock.dy;
             const cpa = this.core.computeCPA
-                ? this.core.computeCPA(b.x, b.y, b.dx, b.dy, this.rock.x, this.rock.y, this.rock.dx, this.rock.dy)
-                : { tCPA: 0, dCPA: centerDist };
+                ? this.core.computeCPA(relX, relY, relVx, relVy)
+                : { tCPA: 0, dCPA: centerDist, isReceding: true };
+
+            const baseDimension = Math.min(CANONICAL_W, Math.max(450, CANONICAL_H * 1.6));
+            const sizeFactor = Math.max(0.2, baseDimension / 1000);
+            const scoreThreshold = Math.max(95 * sizeFactor, R * 2.6);
 
             const margin = 80;
-            const isBulletOffScreen = (b.x < -margin || b.x > this.width + margin || b.y < -margin || b.y > this.height + margin);
-            const hasPassedCPA = (cpa.tCPA <= 0);
+            const isBulletOffScreen = !this.isInsideCanonicalBounds(b.x, b.y, margin);
+            const isRockOffScreen = !this.isInsideCanonicalBounds(this.rock.x, this.rock.y, R);
+            const hasPassedCPA = (cpa.tCPA <= 0 || cpa.isReceding);
+            const isBeyondMaxZoom = !this.isInsideZoomedBounds(this.rock.x, this.rock.y, MIN_CAMERA_ZOOM, -R);
+            const isGuaranteedZeroMiss = (cpa.dCPA > R + scoreThreshold) && (isBulletOffScreen || isRockOffScreen) && (cpa.tCPA > 20 || hasPassedCPA);
 
-            if ((hasPassedCPA && isBulletOffScreen) || this.firingElapsedFrames >= 240) {
+            if ((hasPassedCPA && (isBulletOffScreen || isRockOffScreen)) ||
+                (isGuaranteedZeroMiss && this.firingElapsedFrames >= 25) ||
+                isBeyondMaxZoom ||
+                this.firingElapsedFrames >= 240) {
+                this.updateCameraZoom(dtSteps);
                 this.resolveRound(false);
+                return;
             }
         }
+
+        this.updateCameraZoom(dtSteps);
     }
 
     resolveRound(isDirectHit) {
@@ -1758,8 +1851,8 @@ class AsteroidleEngine {
                 this.soundFx.playExplosion(false);
             }
             if (this.particles && typeof this.particles.addExplosion === 'function') {
-                const ix = Math.max(24, Math.min(this.width - 24, this.interceptBullet.x));
-                const iy = Math.max(24, Math.min(this.height - 24, this.interceptBullet.y));
+                const ix = this.interceptBullet.x;
+                const iy = this.interceptBullet.y;
                 this.particles.addExplosion(ix, iy, '#facc15', 35);
             }
             const wasOffScreen = (
@@ -1860,7 +1953,7 @@ class AsteroidleEngine {
             ctx.translate(sx, sy);
         }
 
-        // 1. Authentic deep space starfield from game.js
+        // 1. Authentic deep space starfield from game.js (drawn at base scale so it fills viewport seamlessly)
         if (this.starfield && typeof this.starfield.draw === 'function') {
             this.starfield.draw(ctx, this.showStars);
         } else {
@@ -1868,12 +1961,30 @@ class AsteroidleEngine {
             ctx.fillRect(0, 0, this.width, this.height);
         }
 
-        // 2. Asteroid (using authentic rock.draw from game.js) + off-screen reticle if outside bounds
+        // Apply dynamic camera zoom-out around arena center for off-screen cases
+        ctx.save();
+        if (this.cameraZoom < 0.999) {
+            const cx = this.width * 0.5;
+            const cy = this.height * 0.5;
+            ctx.translate(cx, cy);
+            ctx.scale(this.cameraZoom, this.cameraZoom);
+            ctx.translate(-cx, -cy);
+
+            // Subtle canonical arena boundary frame when zoomed out
+            ctx.save();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+            ctx.lineWidth = 2 / this.cameraZoom;
+            ctx.setLineDash([12, 10]);
+            ctx.strokeRect(0, 0, this.width, this.height);
+            ctx.restore();
+        }
+
+        // 2. Asteroid (using authentic rock.draw from game.js) + off-screen reticle only if beyond zoomed view
         if (this.rock && !this.rock.popped) {
             if (typeof this.rock.draw === 'function') {
                 this.rock.draw(ctx);
             }
-            if (this.rock.x < 0 || this.rock.x > this.width || this.rock.y < 0 || this.rock.y > this.height) {
+            if (!this.isInsideZoomedBounds(this.rock.x, this.rock.y, this.cameraZoom)) {
                 this.renderOffScreenIndicator(ctx, this.rock.x, this.rock.y, '#38bdf8', 'ASTEROID');
             }
         }
@@ -1901,6 +2012,8 @@ class AsteroidleEngine {
         if (this.ship && typeof this.ship.draw === 'function') {
             this.ship.draw(ctx);
         }
+
+        ctx.restore();
 
         // 7. Clip reconnaissance progress bar
         if (this.state === 'PREVIEW') {
