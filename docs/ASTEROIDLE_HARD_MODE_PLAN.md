@@ -81,33 +81,32 @@ $$\sin(\Delta\theta) = \frac{\|\vec{v}_{\text{rel}}\|}{v_B} \sin\phi$$
 - When $\phi \approx 0^\circ$ (directly away) or $\phi \approx \pm 180^\circ$ (straight at the ship), $\sin\phi \approx 0 \implies \Delta\theta \approx 0^\circ$: the player can just aim right at the rock with virtually no lead calculation.
 - When $\phi \approx \pm 90^\circ$ (sideways crossing), $|\sin\phi| \approx 1$: the lead angle is maximized and requires genuine velocity + timing estimation.
 
-### Recommended Smooth Probability Distribution for $\phi$
-Instead of a hard artificial band (e.g., `if (|phi| < 45°) reject`), use a **smooth, unimodal raised-sine density** on $\phi \in [0, \pi]$ combined with a 50/50 CW/CCW sign $s \in \{-1, +1\}$:
+### Recommended Smooth Probability Distribution for $\phi$ (O(1) Box-Muller Wrapped Normal)
+Instead of a hard artificial cutoff or rejection sampling (which requires a loop), use the exact **Box-Muller transform** to draw a standard Normal random variable $Z \sim \mathcal{N}(0, 1)$ in **strict $O(1)$ time with zero loops**, centered at pure sideways ($\pm 90^\circ$) with a tunable angular standard deviation $\sigma$ in degrees:
 
-$$p(\phi) \propto (\sin\phi)^k, \quad \phi \in [0, \pi]$$
+$$Z = \sqrt{-2 \ln(u_1)} \cdot \cos(2\pi u_2), \qquad \phi = s \cdot \left(\frac{\pi}{2} + \sigma \cdot Z\right), \quad s \in \{-1, +1\}$$
 
-Why this distribution works so well:
-- **Naturally zero at dead-on radial**: $p(0) = p(\pi) = 0$ (smoothly vanishes at straight-away and straight-toward—no abrupt probability cliff).
-- **Peaks smoothly at pure sideways**: Maximum density at $\phi = \pm 90^\circ$.
-- **Single intuitive concentration knob $k$** (exact integrated probabilities):
+Why Box-Muller is ideal here:
+- **Strictly $O(1)$, loop-free & deterministic:** Consumes an exact fixed number of Mulberry32 `rng()` calls—can never hang or infinite-loop.
+- **Smoothly peaks at pure sideways ($\pm 90^\circ$)** and drops off rapidly toward dead-on radial ($0^\circ / 180^\circ$).
+- **Direct, intuitive tuning in degrees ($\sigma$)** (exact probabilities):
 
-| Concentration $k$ | Strongly Sideways ($60^\circ \le |\phi| \le 120^\circ$) | Near-Radial ($|\phi| \le 30^\circ$ or $\ge 150^\circ$) | Dead-On Radial ($|\phi| \le 15^\circ$ or $\ge 165^\circ$) | Avg Rejection Draws |
+| Spread $\sigma$ | Strongly Sideways ($60^\circ \le |\phi| \le 120^\circ$) | Near-Radial ($|\phi| \le 30^\circ$ or $\ge 150^\circ$) | Dead-On Radial ($|\phi| \le 15^\circ$ or $\ge 165^\circ$) | Complexity |
 | :---: | :---: | :---: | :---: | :---: |
-| $k = 1$ | 50.0% | 13.4% | 3.41% | 1.57 |
-| $k = 2$ | 60.9% | 5.8% | 0.75% | 2.00 |
-| $k = 3$ | 68.8% | 2.6% | 0.17% | 2.36 |
-| **$k = 4$ (Recommended)** | **74.7%** | **1.2%** | **0.04%** | **2.67** |
-| $k = 6$ | 83.0% | 0.3% | 0.00% | 3.20 |
+| $\sigma = 20^\circ$ | 86.6% | 0.27% | 0.02% | $O(1)$ (0 loops) |
+| **$\sigma = 25^\circ$ (Recommended)** | **77.0%** | **1.64%** | **0.27%** | **$O(1)$ (0 loops)** |
+| $\sigma = 30^\circ$ | 68.3% | 4.55% | 1.24% | $O(1)$ (0 loops) |
+| $\sigma = 35^\circ$ | 60.9% | 8.65% | 3.21% | $O(1)$ (0 loops) |
 
-- **Implementation**: 3 lines of deterministic pure JS with Mulberry32 `rng()` via rejection sampling (capped loop with clean fallback):
+- **Implementation** (guarding $u_1 \ge 10^{-7}$ so `Math.log(u1)` can never return `-Infinity`):
   ```javascript
-  let phi;
-  do {
-    phi = rng() * Math.PI;
-  } while (rng() > Math.pow(Math.sin(phi), k));
-  const signedPhi = (rng() < 0.5 ? 1 : -1) * phi;
+  const u1 = Math.max(1e-7, rng());
+  const u2 = rng();
+  const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  const side = rng() < 0.5 ? 1 : -1;
+  const sigmaRad = (cfg.sidewaysSigmaDeg * Math.PI) / 180;
+  const signedPhi = side * (Math.PI / 2 + sigmaRad * z);
   ```
-- *(Alternative if you want direct degree-based tuning later)*: Wrapped Normal around $\pm 90^\circ$ via Box-Muller ($\phi = s \cdot \frac{\pi}{2} + \mathcal{N}(0, \sigma^2)$ with $\sigma \approx 22^\circ\text{–}28^\circ$).
 
 ### Critical Generator Order Fix (Evaluate at Firing Time $t = 1.0\text{s}$)
 Currently in `asteroidle/js/prng.js`:
@@ -118,7 +117,7 @@ Currently in `asteroidle/js/prng.js`:
 1. **Anchor at $t = 1.0\text{s}$ (Firing Moment)**:
    - Sample `(shipX, shipY)` and the rock's **$t = 1.0\text{s}$ position** `(endX, endY)` inside safe interior bounds with minimum separation (e.g. `>= 0.34` normalized distance, or `~420–850 px` canonical distance so lead angles are clearly readable).
    - Compute $\theta_{\text{LOS}} = \operatorname{atan2}(\text{endY} - \text{shipY}, \text{endX} - \text{shipX})$.
-   - Sample crossing angle $\phi$ from $p(\phi) \propto |\sin\phi|^k$ and set `moveAngle = theta_LOS + signedPhi`.
+   - Sample crossing angle $\phi$ via Box-Muller centered at $\pm 90^\circ$ (`sigma = sidewaysSigmaDeg`) and set `moveAngle = theta_LOS + signedPhi`.
    - Back-project the $t = 0$ spawn position: `startX = endX - vx * 60`, `startY = endY - vy * 60`.
 2. **Validate Full Round Geometry** (re-sample cleanly on failure):
    - **Visible 1-second recon clip**: Both `(startX, startY)` at $t = 0$ and `(endX, endY)` at $t = 1.0\text{s}$ lie inside safe arena margins (`[90, 1510] × [90, 810]`) so the player always sees the full velocity clip clearly.
@@ -204,8 +203,8 @@ export const HARD_MODE_CONFIG = {
   baseRadiusMax: 21,
   proximityFloorScale: 0.65,      // Optional: tightens flat near-miss scoring floor
 
-  // 2. Sideways v_rel crossing distribution: p(phi) ∝ |sin(phi)|^k
-  sidewaysExponentK: 4,           // 74.7% within 60°–120°, 0.04% dead-on radial
+  // 2. Sideways v_rel crossing distribution: O(1) Box-Muller Wrapped Normal around ±90°
+  sidewaysSigmaDeg: 25,           // 77.0% within 60°–120°, 1.64% near-radial, 0.27% dead-on
   minShipRockDistNorm: 0.34,      // Safe ship-to-rock separation at t = 1.0s
   minClipShipClearance: 140,      // Canonical px clearance during 1.0s preview
   arenaMarginPx: 95,              // Keep t=0 and t=1.0s rock inside visible margins
@@ -243,7 +242,7 @@ To avoid re-introducing top-HUD crowding on mobile landscape/portrait:
 | Step | File | Planned Changes |
 | :---: | :--- | :--- |
 | **1** | [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js) | Add optional `ch.shapeNormScale` (default `1.0`) support in `Rock.prototype.configureFromChallenge` and sync `this.radius` with effective polygon size when `shapeNormScale !== 1.0`. Zero effect on Solo / Co-Op / AI / Daily. |
-| **2** | [`asteroidle/js/prng.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/prng.js) | Add `ROCK_SHAPE_EQ_RADII`, `HARD_MODE_CONFIG`, raised-sine crossing sampler, hierarchical `(vB, vRock)` sampler with $\rho \in [\rho_{\min}, \rho_{\max}]$, $t = 1.0\text{s}$ anchor + full-clip/intercept validator, and `generateHardPracticeChallenges(seedStr, config)`. Leave `generateDailyChallenges` untouched. |
+| **2** | [`asteroidle/js/prng.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/prng.js) | Add `ROCK_SHAPE_EQ_RADII`, `HARD_MODE_CONFIG`, $O(1)$ Box-Muller sideways crossing sampler, hierarchical `(vB, vRock)` sampler with $\rho \in [\rho_{\min}, \rho_{\max}]$, $t = 1.0\text{s}$ anchor + full-clip/intercept validator, and `generateHardPracticeChallenges(seedStr, config)`. Leave legacy Daily (`< 2027-01-01`) untouched. |
 | **3** | [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js) | Read `ch.bulletSpeed` in `updateEntityPositions()`; pass `this.currentBulletSpeed` to `createMuzzleBullet(this.currentBulletSpeed, false)` in both `testFire()` and `fireInterceptShot()`; update HUD velocity readout; optionally scale proximity threshold floor when `ch.proximityFloorScale` is present. |
 | **4** | [`asteroidle/js/daily.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/daily.js) | Track `this.practiceDifficulty` (`'standard' | 'hard'`), persist to `localStorage` & URL params, wire `#practice-difficulty-btn`, branch `startUnlimitedPuzzle()` to call `generateHardPracticeChallenges` when `'hard'`, update HUD labels, stats modal CTA, and `shareScore()`. |
 | **5** | [`asteroidle/index.html`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/index.html) & [`asteroidle/css/asteroidle.css`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/css/asteroidle.css) | Add `#practice-difficulty-btn` next to `#new-practice-hud-btn` in `.hud-left`, add `#telemetry-vel-pill` next to `HEADING`, and add compact responsive styles for desktop + mobile landscape/portrait. |
@@ -257,7 +256,7 @@ Before pushing any implementation, verify with both automated checks and manual 
 
 1. **Automated Monte Carlo Validator (Node.js — 5,000 Hard Mode Rounds)**:
    - **Solvability Invariant**: 100% of rounds satisfy $v_{\text{rock}} < v_B$ and $\rho \in [\rho_{\min}, \rho_{\max}]$ with a valid positive quadratic root $t^* \in [t_{\min}, t_{\max}]$.
-   - **Sideways Distribution Check**: Empirical histogram of $|\phi|$ at $t = 1.0\text{s}$ matches $p(\phi) \propto |\sin\phi|^k$ (~70–75% in $[60^\circ, 120^\circ]$, < 2% within $30^\circ$ of radial).
+   - **Sideways Distribution Check**: Empirical histogram of $|\phi|$ at $t = 1.0\text{s}$ matches $\mathcal{N}(90^\circ, \sigma^2)$ (~77% in $[60^\circ, 120^\circ]$ at $\sigma = 25^\circ$, < 2% within $30^\circ$ of radial).
    - **Size Normalization Check**: Rendered equivalent radius across all 5 `ROCK_SHAPES` falls within the target compact band (no shape > 1.3× another at equal `baseRadius`).
    - **Preview Safety Check**: 0% of rounds spawn off-screen or collide with the ship during `[0, 1.0s]`.
    - **Daily Regression Check**: Snapshot hash of `generateDailyChallenges('2026-12-07')` is **bit-for-bit identical** before and after edits.
@@ -274,6 +273,6 @@ Before pushing any implementation, verify with both automated checks and manual 
 ## 8. Open Tuning Decisions (For Review Before Implementation)
 
 1. **Asteroid Size Feel**: Should Shapes 1–4 match Shape 0's compact footprint (`targetShapeEqRadius ≈ 15.5`, `baseRadius ∈ [14, 21]`), or should Hard Mode go even slightly smaller?
-2. **Sideways Bias Strength**: Start with $k = 4$ (~75% within $60^\circ\text{–}120^\circ$, ~1.2% near-radial) or $k = 3$ (~69% sideways, ~2.6% near-radial)?
+2. **Sideways Bias Strength**: Start with $\sigma = 25^\circ$ (~77% within $60^\circ\text{–}120^\circ$, ~1.6% near-radial) or $\sigma = 30^\circ$ (~68% sideways, ~4.6% near-radial)?
 3. **Bullet Speed Range & HUD Display**: Is `0.5×` to `1.2×` standard speed (`[8.5, 21.0]` px/frame) with a `VEL 0.65×` HUD pill + matching Tracer `[T]` what you want, or would you prefer **no numeric speed readout** (forcing players to gauge bullet speed purely by firing a Tracer `[T]` first)?
 4. **Near-Miss Scoring Strictness**: Should Hard Mode also tighten the near-miss partial-score window (`proximityFloorScale = 0.65`) or keep the same scoring curve as Daily for now?
