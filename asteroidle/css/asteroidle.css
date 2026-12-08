@@ -1098,12 +1098,16 @@
   font-family: var(--font-display);
   font-size: 10px;
   font-weight: 800;
-  padding: 4px 8px;
+  padding: 4px 8px !important;
   height: 28px;
+  width: auto !important;
+  min-width: auto !important;
+  max-width: none !important;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s ease;
   box-sizing: border-box;
+  white-space: nowrap;
 }
 
 .new-practice-hud-btn:hover {
@@ -1111,6 +1115,47 @@
   border-color: #facc15 !important;
   color: #ffffff !important;
   box-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+}
+
+.practice-diff-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(56, 189, 248, 0.16) !important;
+  border: 1px solid rgba(56, 189, 248, 0.45) !important;
+  color: #bae6fd !important;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 4px 8px !important;
+  height: 28px;
+  width: auto !important;
+  min-width: auto !important;
+  max-width: none !important;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+
+.practice-diff-hud-btn:hover {
+  background: rgba(56, 189, 248, 0.3) !important;
+  border-color: #38bdf8 !important;
+  color: #ffffff !important;
+}
+
+.practice-diff-hud-btn.hard-active {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.38), rgba(249, 115, 22, 0.38)) !important;
+  border-color: #f97316 !important;
+  color: #ffedd5 !important;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.5);
+}
+
+.practice-diff-hud-btn.hard-active:hover {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.55), rgba(249, 115, 22, 0.55)) !important;
+  border-color: #fb923c !important;
+  color: #ffffff !important;
 }
 
 .new-practice-btn {

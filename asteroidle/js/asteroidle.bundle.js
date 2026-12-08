@@ -235,6 +235,44 @@ function generateDailyChallenges(dateStr) {
     return challenges;
 }
 
+// Area-equivalent raw polygon radii for ROCK_SHAPES[0..4] in game.js
+const ROCK_SHAPE_EQ_RADII = [14.52, 24.32, 24.49, 25.07, 27.13];
+
+// Centralized tuning config for Asteroidle Practice Hard Mode (Pillar 1 active)
+const HARD_MODE_CONFIG = {
+    // Pillar 1: Compact & shape-normalized asteroid sizing (Asteroidle Hard Mode only)
+    targetShapeEqRadius: 15.5, // Shrinks Shapes 1-4 to match compact Shape 0 footprint
+    baseRadiusMin: 14,         // Subtle natural size variance (±20% around 17.5, down from [18, 36])
+    baseRadiusMax: 21,
+    proximityFloorScale: 0.65  // Tightens flat near-miss scoring floor to match smaller rocks
+};
+
+/**
+ * Generate 5 Practice Hard Mode asteroid challenges.
+ * Isolated from Daily Mode so Daily puzzles/stats/streaks remain 100% untouched.
+ */
+function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFIG) {
+    const cfg = { ...HARD_MODE_CONFIG, ...(config || {}) };
+    const baseChallenges = generateDailyChallenges(seedStr);
+    const rng = createMulberry32(hashString(`asteroidle-hard-${seedStr}`));
+
+    return baseChallenges.map((ch) => {
+        const shapeEqR = ROCK_SHAPE_EQ_RADII[ch.shapeIndex] || cfg.targetShapeEqRadius;
+        // Preserve compact shapes (<= target) at 1.0x; shrink larger shapes to match while keeping silhouette
+        const shapeNormScale = Math.min(1.0, cfg.targetShapeEqRadius / shapeEqR);
+        // Subtle natural size variance across rounds
+        const baseRadius = cfg.baseRadiusMin + rng() * (cfg.baseRadiusMax - cfg.baseRadiusMin);
+
+        return {
+            ...ch,
+            baseRadius,
+            shapeNormScale,
+            proximityFloorScale: cfg.proximityFloorScale,
+            isHardMode: true
+        };
+    });
+}
+
   // asteroidle/js/firebase-config.js
 /**
  * Asteroidle - Firebase Modular Configuration
@@ -1871,8 +1909,11 @@ class AsteroidleEngine {
             // Canonical 1600x900 proximity scoring (identical across all devices)
             const baseDimension = Math.min(CANONICAL_W, Math.max(450, CANONICAL_H * 1.6));
             const sizeFactor = Math.max(0.2, baseDimension / 1000);
+            const floorScale = (this.challenge && typeof this.challenge.proximityFloorScale === 'number')
+                ? this.challenge.proximityFloorScale
+                : 1.0;
 
-            const threshold = Math.max(95 * sizeFactor, R * 2.6);
+            const threshold = Math.max(95 * sizeFactor * floorScale, R * 2.6);
             const missDist = Math.max(0, this.minSurfaceDistance);
 
             if (missDist <= threshold) {
@@ -2158,6 +2199,7 @@ function formatKeyCodeLabel(code) {
 class DailyManager {
     constructor() {
         this.isUnlimited = false;
+        this.practiceDifficulty = 'standard'; // 'standard' | 'hard'
         this.isReviewMode = false;
         this.currentDateStr = getTodayDateStr();
         this.puzzleNum = getPuzzleNumber(this.currentDateStr);
@@ -2186,7 +2228,19 @@ class DailyManager {
         const urlParams = new URLSearchParams(window.location.search);
         const dateParam = urlParams.get('date');
         const modeParam = urlParams.get('mode');
+        const diffParam = urlParams.get('difficulty');
         const todayStr = getTodayDateStr();
+
+        if (diffParam === 'hard' || diffParam === 'standard') {
+            this.practiceDifficulty = diffParam;
+        } else {
+            try {
+                const savedDiff = localStorage.getItem('asteroidle_practice_difficulty');
+                if (savedDiff === 'hard' || savedDiff === 'standard') {
+                    this.practiceDifficulty = savedDiff;
+                }
+            } catch (e) { }
+        }
 
         if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
             // Clamp date parameter to [EPOCH_DATE_STR, todayStr] so future or pre-epoch dates cannot be loaded (AST-L4)
@@ -2230,6 +2284,15 @@ class DailyManager {
             practiceBtn.addEventListener('click', () => {
                 practiceBtn.blur();
                 this.setGameMode(true, true);
+            });
+        }
+
+        // Practice Difficulty Toggle (Standard vs Hard)
+        const diffBtn = document.getElementById('practice-difficulty-btn');
+        if (diffBtn) {
+            diffBtn.addEventListener('click', () => {
+                diffBtn.blur();
+                this.togglePracticeDifficulty();
             });
         }
 
@@ -2300,6 +2363,17 @@ class DailyManager {
         }
     }
 
+    togglePracticeDifficulty() {
+        this.practiceDifficulty = this.practiceDifficulty === 'hard' ? 'standard' : 'hard';
+        try {
+            localStorage.setItem('asteroidle_practice_difficulty', this.practiceDifficulty);
+        } catch (e) { }
+        this.updateModeButton();
+        if (this.isUnlimited) {
+            this.startUnlimitedPuzzle();
+        }
+    }
+
     updateModeButton() {
         const dailyBtn = document.getElementById('mode-daily-btn');
         const practiceBtn = document.getElementById('mode-practice-btn');
@@ -2330,13 +2404,33 @@ class DailyManager {
             localStorage.setItem('asteroidle_game_mode', newMode);
         } catch (e) { }
 
+        const diffBtn = document.getElementById('practice-difficulty-btn');
+        if (diffBtn) {
+            diffBtn.style.display = this.isUnlimited ? 'inline-flex' : 'none';
+            const isHard = this.practiceDifficulty === 'hard';
+            diffBtn.classList.toggle('hard-active', isHard);
+            const iconEl = diffBtn.querySelector('.btn-icon');
+            const textEl = diffBtn.querySelector('.btn-text');
+            if (iconEl) iconEl.textContent = isHard ? '🔥' : '⚡';
+            if (textEl) textEl.textContent = isHard ? 'HARD' : 'STD';
+            diffBtn.title = isHard
+                ? 'Hard Practice active (click for Standard Practice)'
+                : 'Standard Practice active (click for Hard Practice)';
+        }
+
         try {
             const url = new URL(window.location.href);
             if (this.isUnlimited) {
                 url.searchParams.delete('date');
                 url.searchParams.set('mode', 'practice');
+                if (this.practiceDifficulty === 'hard') {
+                    url.searchParams.set('difficulty', 'hard');
+                } else {
+                    url.searchParams.delete('difficulty');
+                }
             } else {
                 url.searchParams.delete('mode');
+                url.searchParams.delete('difficulty');
                 if (this.currentDateStr === getTodayDateStr()) {
                     url.searchParams.delete('date');
                 }
@@ -2463,7 +2557,9 @@ class DailyManager {
         if (this.engine) {
             this.engine.setCompleted(false);
         }
-        this.challenges = generateDailyChallenges(nowMillis);
+        this.challenges = (this.practiceDifficulty === 'hard')
+            ? generateHardPracticeChallenges(nowMillis)
+            : generateDailyChallenges(nowMillis);
         this.roundScores = [];
         this.currentRound = 1;
         this.updateHeaderBanner();
@@ -2498,18 +2594,25 @@ class DailyManager {
     updateHeaderBanner() {
         const pNumBadge = document.getElementById('puzzle-number-badge');
         const pDateLabel = document.getElementById('puzzle-date-label');
+        const isHardPractice = this.isUnlimited && this.practiceDifficulty === 'hard';
         if (pNumBadge) {
-            pNumBadge.textContent = this.isUnlimited ? `SECTOR #${this.puzzleNum}` : `ASTEROIDLE #${this.puzzleNum}`;
+            pNumBadge.textContent = this.isUnlimited
+                ? (isHardPractice ? `HARD #${this.puzzleNum}` : `SECTOR #${this.puzzleNum}`)
+                : `ASTEROIDLE #${this.puzzleNum}`;
         }
         if (pDateLabel) {
             pDateLabel.textContent = this.isUnlimited
-                ? `PRACTICE SECTOR`
+                ? (isHardPractice ? `PRACTICE HARD` : `PRACTICE SECTOR`)
                 : (this.isReviewMode ? `${this.currentDateStr} (COMPLETED)` : this.currentDateStr);
         }
 
         const newPracticeHudBtn = document.getElementById('new-practice-hud-btn');
         if (newPracticeHudBtn) {
             newPracticeHudBtn.style.display = this.isUnlimited ? 'inline-flex' : 'none';
+        }
+        const diffBtn = document.getElementById('practice-difficulty-btn');
+        if (diffBtn) {
+            diffBtn.style.display = this.isUnlimited ? 'inline-flex' : 'none';
         }
 
         const roundInd = document.getElementById('round-indicator');
@@ -3119,6 +3222,9 @@ class DailyManager {
         const resetBtn = document.getElementById('reset-puzzle-btn');
         if (newPracticeBtn) {
             newPracticeBtn.style.display = this.isUnlimited ? 'block' : 'none';
+            newPracticeBtn.textContent = (this.practiceDifficulty === 'hard')
+                ? '🔥 NEW HARD PRACTICE MISSION ➔'
+                : '🚀 NEW PRACTICE MISSION ➔';
         }
         if (resetBtn) {
             resetBtn.style.display = this.isUnlimited ? 'none' : 'block';
@@ -3135,8 +3241,11 @@ class DailyManager {
         });
 
         // Canonical branding: Spaceship Flight: Asteroidle
+        const isHardPractice = this.isUnlimited && this.practiceDifficulty === 'hard';
         const shareTitle = this.isUnlimited
-            ? `Spaceship Flight: Asteroidle Unlimited (Sector #${this.puzzleNum})`
+            ? (isHardPractice
+                ? `Spaceship Flight: Asteroidle Practice Hard (Sector #${this.puzzleNum})`
+                : `Spaceship Flight: Asteroidle Unlimited (Sector #${this.puzzleNum})`)
             : `Spaceship Flight: Asteroidle #${this.puzzleNum}`;
         const titleLine = `${shareTitle} 🎯 ${total}/500\n`;
         const shareUrl = 'https://amitjoshi2724.github.io/Spaceship-Flight/asteroidle/';

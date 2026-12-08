@@ -6,6 +6,7 @@
 import { 
     EPOCH_DATE_STR,
     generateDailyChallenges, 
+    generateHardPracticeChallenges,
     getTodayDateStr, 
     getPuzzleNumber, 
     getDateForPuzzleNumber,
@@ -52,6 +53,7 @@ function formatKeyCodeLabel(code) {
 export class DailyManager {
     constructor() {
         this.isUnlimited = false;
+        this.practiceDifficulty = 'standard'; // 'standard' | 'hard'
         this.isReviewMode = false;
         this.currentDateStr = getTodayDateStr();
         this.puzzleNum = getPuzzleNumber(this.currentDateStr);
@@ -80,7 +82,19 @@ export class DailyManager {
         const urlParams = new URLSearchParams(window.location.search);
         const dateParam = urlParams.get('date');
         const modeParam = urlParams.get('mode');
+        const diffParam = urlParams.get('difficulty');
         const todayStr = getTodayDateStr();
+
+        if (diffParam === 'hard' || diffParam === 'standard') {
+            this.practiceDifficulty = diffParam;
+        } else {
+            try {
+                const savedDiff = localStorage.getItem('asteroidle_practice_difficulty');
+                if (savedDiff === 'hard' || savedDiff === 'standard') {
+                    this.practiceDifficulty = savedDiff;
+                }
+            } catch (e) { }
+        }
 
         if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
             // Clamp date parameter to [EPOCH_DATE_STR, todayStr] so future or pre-epoch dates cannot be loaded (AST-L4)
@@ -124,6 +138,15 @@ export class DailyManager {
             practiceBtn.addEventListener('click', () => {
                 practiceBtn.blur();
                 this.setGameMode(true, true);
+            });
+        }
+
+        // Practice Difficulty Toggle (Standard vs Hard)
+        const diffBtn = document.getElementById('practice-difficulty-btn');
+        if (diffBtn) {
+            diffBtn.addEventListener('click', () => {
+                diffBtn.blur();
+                this.togglePracticeDifficulty();
             });
         }
 
@@ -194,6 +217,17 @@ export class DailyManager {
         }
     }
 
+    togglePracticeDifficulty() {
+        this.practiceDifficulty = this.practiceDifficulty === 'hard' ? 'standard' : 'hard';
+        try {
+            localStorage.setItem('asteroidle_practice_difficulty', this.practiceDifficulty);
+        } catch (e) { }
+        this.updateModeButton();
+        if (this.isUnlimited) {
+            this.startUnlimitedPuzzle();
+        }
+    }
+
     updateModeButton() {
         const dailyBtn = document.getElementById('mode-daily-btn');
         const practiceBtn = document.getElementById('mode-practice-btn');
@@ -224,13 +258,33 @@ export class DailyManager {
             localStorage.setItem('asteroidle_game_mode', newMode);
         } catch (e) { }
 
+        const diffBtn = document.getElementById('practice-difficulty-btn');
+        if (diffBtn) {
+            diffBtn.style.display = this.isUnlimited ? 'inline-flex' : 'none';
+            const isHard = this.practiceDifficulty === 'hard';
+            diffBtn.classList.toggle('hard-active', isHard);
+            const iconEl = diffBtn.querySelector('.btn-icon');
+            const textEl = diffBtn.querySelector('.btn-text');
+            if (iconEl) iconEl.textContent = isHard ? '🔥' : '⚡';
+            if (textEl) textEl.textContent = isHard ? 'HARD' : 'STD';
+            diffBtn.title = isHard
+                ? 'Hard Practice active (click for Standard Practice)'
+                : 'Standard Practice active (click for Hard Practice)';
+        }
+
         try {
             const url = new URL(window.location.href);
             if (this.isUnlimited) {
                 url.searchParams.delete('date');
                 url.searchParams.set('mode', 'practice');
+                if (this.practiceDifficulty === 'hard') {
+                    url.searchParams.set('difficulty', 'hard');
+                } else {
+                    url.searchParams.delete('difficulty');
+                }
             } else {
                 url.searchParams.delete('mode');
+                url.searchParams.delete('difficulty');
                 if (this.currentDateStr === getTodayDateStr()) {
                     url.searchParams.delete('date');
                 }
@@ -357,7 +411,9 @@ export class DailyManager {
         if (this.engine) {
             this.engine.setCompleted(false);
         }
-        this.challenges = generateDailyChallenges(nowMillis);
+        this.challenges = (this.practiceDifficulty === 'hard')
+            ? generateHardPracticeChallenges(nowMillis)
+            : generateDailyChallenges(nowMillis);
         this.roundScores = [];
         this.currentRound = 1;
         this.updateHeaderBanner();
@@ -392,18 +448,25 @@ export class DailyManager {
     updateHeaderBanner() {
         const pNumBadge = document.getElementById('puzzle-number-badge');
         const pDateLabel = document.getElementById('puzzle-date-label');
+        const isHardPractice = this.isUnlimited && this.practiceDifficulty === 'hard';
         if (pNumBadge) {
-            pNumBadge.textContent = this.isUnlimited ? `SECTOR #${this.puzzleNum}` : `ASTEROIDLE #${this.puzzleNum}`;
+            pNumBadge.textContent = this.isUnlimited
+                ? (isHardPractice ? `HARD #${this.puzzleNum}` : `SECTOR #${this.puzzleNum}`)
+                : `ASTEROIDLE #${this.puzzleNum}`;
         }
         if (pDateLabel) {
             pDateLabel.textContent = this.isUnlimited
-                ? `PRACTICE SECTOR`
+                ? (isHardPractice ? `PRACTICE HARD` : `PRACTICE SECTOR`)
                 : (this.isReviewMode ? `${this.currentDateStr} (COMPLETED)` : this.currentDateStr);
         }
 
         const newPracticeHudBtn = document.getElementById('new-practice-hud-btn');
         if (newPracticeHudBtn) {
             newPracticeHudBtn.style.display = this.isUnlimited ? 'inline-flex' : 'none';
+        }
+        const diffBtn = document.getElementById('practice-difficulty-btn');
+        if (diffBtn) {
+            diffBtn.style.display = this.isUnlimited ? 'inline-flex' : 'none';
         }
 
         const roundInd = document.getElementById('round-indicator');
@@ -1013,6 +1076,9 @@ export class DailyManager {
         const resetBtn = document.getElementById('reset-puzzle-btn');
         if (newPracticeBtn) {
             newPracticeBtn.style.display = this.isUnlimited ? 'block' : 'none';
+            newPracticeBtn.textContent = (this.practiceDifficulty === 'hard')
+                ? '🔥 NEW HARD PRACTICE MISSION ➔'
+                : '🚀 NEW PRACTICE MISSION ➔';
         }
         if (resetBtn) {
             resetBtn.style.display = this.isUnlimited ? 'none' : 'block';
@@ -1029,8 +1095,11 @@ export class DailyManager {
         });
 
         // Canonical branding: Spaceship Flight: Asteroidle
+        const isHardPractice = this.isUnlimited && this.practiceDifficulty === 'hard';
         const shareTitle = this.isUnlimited
-            ? `Spaceship Flight: Asteroidle Unlimited (Sector #${this.puzzleNum})`
+            ? (isHardPractice
+                ? `Spaceship Flight: Asteroidle Practice Hard (Sector #${this.puzzleNum})`
+                : `Spaceship Flight: Asteroidle Unlimited (Sector #${this.puzzleNum})`)
             : `Spaceship Flight: Asteroidle #${this.puzzleNum}`;
         const titleLine = `${shareTitle} 🎯 ${total}/500\n`;
         const shareUrl = 'https://amitjoshi2724.github.io/Spaceship-Flight/asteroidle/';

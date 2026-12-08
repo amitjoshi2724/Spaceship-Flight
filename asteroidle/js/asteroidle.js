@@ -874,8 +874,11 @@ export class AsteroidleEngine {
             // Canonical 1600x900 proximity scoring (identical across all devices)
             const baseDimension = Math.min(CANONICAL_W, Math.max(450, CANONICAL_H * 1.6));
             const sizeFactor = Math.max(0.2, baseDimension / 1000);
+            const floorScale = (this.challenge && typeof this.challenge.proximityFloorScale === 'number')
+                ? this.challenge.proximityFloorScale
+                : 1.0;
 
-            const threshold = Math.max(95 * sizeFactor, R * 2.6);
+            const threshold = Math.max(95 * sizeFactor * floorScale, R * 2.6);
             const missDist = Math.max(0, this.minSurfaceDistance);
 
             if (missDist <= threshold) {

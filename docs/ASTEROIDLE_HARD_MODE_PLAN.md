@@ -1,0 +1,267 @@
+# Spaceship Flight: Asteroidle — Practice Hard Mode Design & Implementation Plan
+
+> **Document Status**: Planning / Design Review (No code changes implemented yet)  
+> **Target Scope**: Asteroidle **Practice Hard Mode** only — Daily Missions, Archive puzzles, Daily streaks/stats, Cloud Sync, and all classic Spaceship Flight arcade modes (`Solo`, `2P Local`, `2P Online`, `AI`) remain **100% untouched** until parameters are playtested and finalized.  
+> **File Location**: [docs/ASTEROIDLE_HARD_MODE_PLAN.md](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/docs/ASTEROIDLE_HARD_MODE_PLAN.md)
+
+---
+
+## 1. Problem Statement & Core Goals
+
+Right now, Asteroidle is too easy for three compounding geometric and kinematic reasons:
+1. **Oversized Asteroid Hitboxes**: Most generated asteroids are huge—both because 4 of the 5 `ROCK_SHAPES` polygons have **2.8×–3.5× larger surface area** than the smallest shape, and because `baseRadius` rolls up to `36` on top of a `1.44×` canonical scale and `1.5×` vertex multiplier (reaching ~210 px diameter on a 900 px arena).
+2. **Frequent Radial / Head-On Trajectories**: Asteroid velocity angles (`moveAngle`) are generated independently of the ship's position (and fallback logic even pushes trajectories toward the center), so asteroids frequently travel nearly directly toward or away from the ship—requiring almost $0^\circ$ of ballistic lead.
+3. **Constant Bullet Speed**: Although `prng.js` already emits a `bulletTier` field and `Spaceship.prototype.createMuzzleBullet` already supports `overrideSpeed`, `asteroidle.js` ignores both and hardcodes the standard `17.5 px/frame` arcade bullet velocity on every round.
+
+### Objectives for Practice Hard Mode
+- **Pillar 1**: Shrink and size-normalize asteroids in Asteroidle Hard Mode so all 5 shapes preserve their distinct silhouettes while matching the compact footprint of the smaller asteroids (without altering `ROCK_SHAPES` or any non-Asteroidle mode).
+- **Pillar 2**: Sample asteroid relative velocity ($\vec{v}_{\text{rel}}$) from a smooth probability distribution strongly concentrated around sideways (perpendicular) crossing angles relative to the ship's line of sight at firing time ($t = 1.0\text{s}$).
+- **Pillar 3**: Vary bullet speed per round across a meaningful range while mathematically guaranteeing $\|\vec{v}_{\text{rel}}\| < v_B$ (with a tunable solvability margin) and giving the player clear velocity feedback.
+- **Pillar 4**: Ship everything strictly behind **Practice Hard Mode** with a single centralized `HARD_MODE_CONFIG` tuning block so parameters can be dialed in before ever promoting any changes to Daily mode.
+
+---
+
+## 2. Pillar 1 — Compact & Normalized Asteroid Sizing (Asteroidle Only)
+
+### Current Code Audit & Exact Geometry Measurements
+In [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js#L810-L816) (`ROCK_SHAPES`) and [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js#L994-L1024) (`Rock.prototype.configureFromChallenge`):
+
+| `shapeIndex` | Template Description | Mean Vertex Radius (`avgR`) | Max Vertex Radius (`maxR`) | Area-Equivalent Radius (`eqR`) | Raw Polygon Area | Relative Area vs Shape 0 |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| **0** | 5-pt original 2016 rock | `16.72` | `22.00` | `14.52` | `662.5` | `1.00×` |
+| **1** | 6-pt craggy rock | `26.77` | `28.17` | `24.32` | `1858.0` | `2.80×` |
+| **2** | 7-pt spiky diamond | `26.34` | `28.44` | `24.49` | `1884.0` | `2.84×` |
+| **3** | 8-pt chunky meteorite | `26.53` | `28.40` | `25.07` | `1974.0` | `2.98×` |
+| **4** | 6-pt elongated boulder | `30.27` | `33.71` | `27.13` | `2312.0` | `3.49×` |
+
+In addition, on Asteroidle's canonical `1600×900` arena:
+- `getScreenScale({ width: 1600, height: 900 })` returns `1.44`.
+- `asteroidle/js/prng.js:107` rolls `baseRadius = 18 + rng() * 18` → `[18, 36]`.
+- `configureFromChallenge()` computes `this.radius = ch.baseRadius * 1.44` → `[25.9, 51.8]`, `this.scale = this.radius / 25` → `[1.04, 2.07]`, and renders vertices at `(pt - centroid) * this.scale * 1.5`.
+- Result: Shape 0 at `baseRadius = 18` renders at `~23 px` equivalent radius (compact and fun), while Shape 4 at `baseRadius = 36` renders at `~84 px` equivalent radius (`~105 px` max tip radius — over **200 px wide**!).
+
+### What Needs to Be Accomplished
+1. **Per-Shape Normalization Without Touching Classic Modes**:
+   - Do **not** modify `ROCK_SHAPES` or `Rock`'s normal constructor in `game.js`.
+   - Define a per-shape normalization multiplier in Asteroidle (referencing the compact target equivalent radius `TARGET_SHAPE_EQ_R ≈ 15.5`, roughly matching the smallest shapes):
+     - Shape 0: `~1.00` (already compact)
+     - Shape 1: `15.5 / 24.32 ≈ 0.64`
+     - Shape 2: `15.5 / 24.49 ≈ 0.63`
+     - Shape 3: `15.5 / 25.07 ≈ 0.62`
+     - Shape 4: `15.5 / 27.13 ≈ 0.57`
+   - All 5 polygons keep their exact vertex shapes and silhouette distinctiveness, just scaled down to a consistent, compact hitbox footprint!
+2. **Tighten Hard Mode `baseRadius` Range**:
+   - Shrink `baseRadius` in Hard Mode from `[18, 36]` to a smaller, tighter band (initial tuning candidate: `[14, 22]`, before per-shape normalization).
+   - Optionally keep a subtle natural size variance (`±20%`) so rounds still feel varied without ever spawning giant barn-door targets.
+3. **Keep `this.radius` and `localPoints` Mathematically Synchronized**:
+   - In `Rock.prototype.configureFromChallenge(ch, arenaW, arenaH)` (`game.js:994`), support an optional `ch.shapeNormScale` (defaults to `1.0` when omitted, so Daily and all other callers are completely unchanged):
+     - Apply `shapeNormScale` to `localPoints` so the polygon shrinks cleanly.
+     - Compute `this.radius` consistently with the actual scaled polygon radius (e.g., actual effective equivalent/bounding radius of `localPoints`) so:
+       - `getSweptSurfaceDistance` / `containsBullet` broadphase bounds stay exact,
+       - `resolveRound(false)` proximity scoring (`R * 2.6`) reflects the true smaller target,
+       - `updateCameraZoom()` off-screen padding matches the rendered rock.
+4. **Tuning Checkpoints (Optional Follow-Ups During Playtesting)**:
+   - **Proximity Scoring Threshold**: Currently `resolveRound(false)` (`asteroidle.js:878`) uses `threshold = Math.max(95 * sizeFactor, R * 2.6)`. Notice `95 * 1.44 = 136.8 px` is a flat floor that dominates whenever `R < 52.6 px`—meaning shrinking `R` won't tighten near-miss partial scores unless Hard Mode also lowers the flat floor (e.g., `Math.max(60 * sizeFactor, R * 2.4)`). Recommend making this a field in `HARD_MODE_CONFIG`.
+   - **Bullet Collision Envelope**: `Bullet.collisionRadius` is `5.5 * 1.44 ≈ 7.92 px` (`visualRadius`). On a `~22 px` radius asteroid, that adds ~36% effective hitbox grace. Keep authentic by default, and expose an optional `bulletHitboxMode` (`'visual' | 'core'`) in config if Hard Mode still feels too forgiving.
+
+---
+
+## 3. Pillar 2 — Smooth Sideways-Biased $\vec{v}_{\text{rel}}$ Distribution
+
+### Kinematic Motivation (Connecting to `ARCADE_AI_GUIDE.md`)
+In Asteroidle, the player's ship is stationary ($\vec{v}_{\text{ship}} = \vec{0}$), so the relative velocity vector is $\vec{v}_{\text{rel}} = \vec{v}_{\text{rock}} - \vec{v}_{\text{ship}} = \vec{v}_{\text{rock}}$.
+
+Let $\hat{u}_{\text{LOS}}$ be the unit line-of-sight vector from the ship to the asteroid at the firing moment ($t = 1.0\text{s}$), and let $\phi \in [-\pi, \pi]$ be the signed crossing angle between $\hat{u}_{\text{LOS}}$ and $\vec{v}_{\text{rel}}$. Decomposing $\vec{v}_{\text{rel}}$ into radial and tangential (sideways) components:
+- **Radial component**: $v_\parallel = \|\vec{v}_{\text{rel}}\| \cos\phi$ (coming directly at or flying directly away from the ship).
+- **Tangential (sideways) component**: $v_\perp = \|\vec{v}_{\text{rel}}\| \sin\phi$ (crossing laterally across the player's sights).
+
+By the law of sines on the intercept triangle, the required ballistic lead angle $\Delta\theta$ satisfies:
+$$\sin(\Delta\theta) = \frac{\|\vec{v}_{\text{rel}}\|}{v_B} \sin\phi$$
+
+- When $\phi \approx 0^\circ$ (directly away) or $\phi \approx \pm 180^\circ$ (straight at the ship), $\sin\phi \approx 0 \implies \Delta\theta \approx 0^\circ$: the player can just aim right at the rock with virtually no lead calculation.
+- When $\phi \approx \pm 90^\circ$ (sideways crossing), $|\sin\phi| \approx 1$: the lead angle is maximized and requires genuine velocity + timing estimation.
+
+### Recommended Smooth Probability Distribution for $\phi$
+Instead of a hard artificial band (e.g., `if (|phi| < 45°) reject`), use a **smooth, unimodal raised-sine density** on $\phi \in [0, \pi]$ combined with a 50/50 CW/CCW sign $s \in \{-1, +1\}$:
+
+$$p(\phi) \propto (\sin\phi)^k, \quad \phi \in [0, \pi]$$
+
+Why this distribution works so well:
+- **Naturally zero at dead-on radial**: $p(0) = p(\pi) = 0$ (smoothly vanishes at straight-away and straight-toward—no abrupt probability cliff).
+- **Peaks smoothly at pure sideways**: Maximum density at $\phi = \pm 90^\circ$.
+- **Single intuitive concentration knob $k$** (exact integrated probabilities):
+
+| Concentration $k$ | Strongly Sideways ($60^\circ \le |\phi| \le 120^\circ$) | Near-Radial ($|\phi| \le 30^\circ$ or $\ge 150^\circ$) | Dead-On Radial ($|\phi| \le 15^\circ$ or $\ge 165^\circ$) | Avg Rejection Draws |
+| :---: | :---: | :---: | :---: | :---: |
+| $k = 1$ | 50.0% | 13.4% | 3.41% | 1.57 |
+| $k = 2$ | 60.9% | 5.8% | 0.75% | 2.00 |
+| $k = 3$ | 68.8% | 2.6% | 0.17% | 2.36 |
+| **$k = 4$ (Recommended)** | **74.7%** | **1.2%** | **0.04%** | **2.67** |
+| $k = 6$ | 83.0% | 0.3% | 0.00% | 3.20 |
+
+- **Implementation**: 3 lines of deterministic pure JS with Mulberry32 `rng()` via rejection sampling (capped loop with clean fallback):
+  ```javascript
+  let phi;
+  do {
+    phi = rng() * Math.PI;
+  } while (rng() > Math.pow(Math.sin(phi), k));
+  const signedPhi = (rng() < 0.5 ? 1 : -1) * phi;
+  ```
+- *(Alternative if you want direct degree-based tuning later)*: Wrapped Normal around $\pm 90^\circ$ via Box-Muller ($\phi = s \cdot \frac{\pi}{2} + \mathcal{N}(0, \sigma^2)$ with $\sigma \approx 22^\circ\text{–}28^\circ$).
+
+### Critical Generator Order Fix (Evaluate at Firing Time $t = 1.0\text{s}$)
+Currently in `asteroidle/js/prng.js`:
+- `moveAngle` is picked **before** `shipX, shipY`, and `hasVisibleIntercept()` checks the intercept from **$t = 0$** (`startX, startY`) instead of **$t = 1.0\text{s}$** (`rockClipEndState`, 60 frames later—when the player actually fires!).
+- Furthermore, the fallback at line 213 aims `moveAngle` back toward `(0.5, 0.5)`, which can accidentally turn a sideways shot back into a head-on shot.
+
+**What Needs to Be Accomplished in Hard Mode Generation**:
+1. **Anchor at $t = 1.0\text{s}$ (Firing Moment)**:
+   - Sample `(shipX, shipY)` and the rock's **$t = 1.0\text{s}$ position** `(endX, endY)` inside safe interior bounds with minimum separation (e.g. `>= 0.34` normalized distance, or `~420–850 px` canonical distance so lead angles are clearly readable).
+   - Compute $\theta_{\text{LOS}} = \operatorname{atan2}(\text{endY} - \text{shipY}, \text{endX} - \text{shipX})$.
+   - Sample crossing angle $\phi$ from $p(\phi) \propto |\sin\phi|^k$ and set `moveAngle = theta_LOS + signedPhi`.
+   - Back-project the $t = 0$ spawn position: `startX = endX - vx * 60`, `startY = endY - vy * 60`.
+2. **Validate Full Round Geometry** (re-sample cleanly on failure):
+   - **Visible 1-second recon clip**: Both `(startX, startY)` at $t = 0$ and `(endX, endY)` at $t = 1.0\text{s}$ lie inside safe arena margins (`[90, 1510] × [90, 810]`) so the player always sees the full velocity clip clearly.
+   - **No Ship Overlap During Clip**: Minimum segment distance between the ship and the rock's `[0, 1.0s]` path exceeds a safe clearance (`>= 140 px`) so the asteroid doesn't fly right through the ship during preview.
+   - **Valid Post-Clip Ballistic Intercept**: Run the exact quadratic solver (including `muzzleOffset` and the round's exact `bulletSpeed`) from `(endX, endY)` at $t = 1.0\text{s}$ and verify a finite positive `tHit` (e.g. `8 <= tHit <= 135` frames) whose intercept point lies within the arena (or within the comfortable zoomed-out bounds).
+
+---
+
+## 4. Pillar 3 — Variable Bullet Speeds with $\|\vec{v}_{\text{rel}}\| < v_B$ Guarantee
+
+### Current Code Audit
+- `asteroidle/js/prng.js:116–117` already assigns `bulletTier` (`[2, 3, 4, 1, 5]`), **but nothing reads it**.
+- `asteroidle/js/asteroidle.js:372` hardcodes `this.currentBulletSpeed = 14.0 * bScale` (`17.5 px/frame` on canonical `1600×900`).
+- `asteroidle/js/asteroidle.js:463` (`testFire`) and `:489` (`fireInterceptShot`) both call `this.ship.createMuzzleBullet(null, false)`—passing `null` instead of `this.currentBulletSpeed`!
+- Meanwhile, `Spaceship.prototype.createMuzzleBullet(overrideSpeed = null, inheritShipVel = true)` in [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js#L1637-L1657) **already implements `overrideSpeed`**!
+
+### Mathematical Constraint: Guaranteeing $\|\vec{v}_{\text{rel}}\| < v_B$
+In the exact quadratic intercept equation (`game.js:750–752`):
+$$a t^2 + b t + c = 0, \quad a = \|\vec{v}_{\text{rel}}\|^2 - v_B^2$$
+- **Strict Mathematical Necessity**: If $\|\vec{v}_{\text{rel}}\| \ge v_B$, then $a \ge 0$, and for sideways/receding targets ($\sin\phi > v_B / \|\vec{v}_{\text{rel}}\|$), the discriminant $b^2 - 4ac < 0$ — **no intercept exists at any angle**.
+- **Guaranteed Solvability Condition**: Define the kinematic speed ratio $\rho = \frac{\|\vec{v}_{\text{rel}}\|}{v_B}$. Whenever $\rho < 1$:
+  - $a < 0$ and $c > 0$ (target outside muzzle offset) $\implies -4ac > 0 \implies b^2 - 4ac > 0$ **unconditionally for every possible crossing angle $\phi$**, guaranteeing a unique positive real intercept time $t^* > 0$.
+- **Practical Playability Band $\rho \in [\rho_{\min}, \rho_{\max}]$**:
+  - Even if $\rho = 0.95$, the required lead angle approaches $\arcsin(0.95) \approx 72^\circ$ and intercept time explodes off-screen.
+  - Clamping $\rho \in [0.25, 0.72]$ keeps every round both **hard** and **fair**:
+    - At $\rho = 0.72$ (hardest slow-bullet + fast-rock combo), pure-sideways lead angle reaches $\arcsin(0.72) \approx 46^\circ$—dramatic, skill-testing, and always solvable!
+    - At $\rho = 0.25$ (fast-bullet round), pure-sideways lead angle is still $\arcsin(0.25) \approx 14.5^\circ$—so even fast-bullet rounds require meaningful lead rather than point-and-click.
+
+### Hierarchical Velocity Sampling (Zero Impossible Draws)
+To enforce $\|\vec{v}_{\text{rel}}\| < v_B$ cleanly without awkward rejection loops:
+1. Draw canonical bullet speed $v_B$ continuously (or from a smooth distribution) across a tunable range, e.g.:
+   - `bulletSpeedMin = 8.5` px/frame (`~0.49×` standard)
+   - `bulletSpeedMax = 21.0` px/frame (`~1.20×` standard)
+   - *(Standard Spaceship Flight / Daily speed is `17.5` px/frame on `1600×900`.)*
+2. Compute the admissible asteroid speed window for this round's $v_B$:
+   $$v_{\text{rock,lo}} = \max\!\big(V_{\text{rock,min}},\; \rho_{\min} \cdot v_B\big), \qquad v_{\text{rock,hi}} = \min\!\big(V_{\text{rock,max}},\; \rho_{\max} \cdot v_B\big)$$
+   (With e.g. $V_{\text{rock,min}} = 3.0$ px/frame, $V_{\text{rock,max}} = 7.5$ px/frame — compared to current Daily `[2.66, 4.22]` px/frame — and ensuring $v_{\text{rock,lo}} \le v_{\text{rock,hi}}$.)
+3. Draw $v_{\text{rock}} \sim \text{Uniform}(v_{\text{rock,lo}}, v_{\text{rock,hi}})$ and store `speed = v_rock / (2.5 * 1.25)` (or explicit `rockSpeed`) and `bulletSpeed = v_B` on the challenge object.
+4. **Hard Runtime Assertion**: Assert `v_rock < 0.80 * v_B` inside the generator so an uncatchable asteroid can mathematically never be produced.
+
+### Engine Wiring & Parity Checklist
+All 4 consumers of bullet speed must use the exact same round `bulletSpeed`:
+1. **`asteroidle/js/prng.js`**: Store `bulletSpeed` (canonical px/frame) and `bulletSpeedRatio = vB / 17.5` on Hard Mode challenge objects; use `vB` in the intercept validator.
+2. **`asteroidle/js/asteroidle.js` → `updateEntityPositions()`**: Read `this.currentBulletSpeed = typeof ch.bulletSpeed === 'number' ? ch.bulletSpeed : (14.0 * bScale);` (Daily omits `ch.bulletSpeed` and keeps `17.5` unchanged).
+3. **`asteroidle/js/asteroidle.js` → `testFire()` & `fireInterceptShot()`**: Pass `this.currentBulletSpeed` into `this.ship.createMuzzleBullet(this.currentBulletSpeed, false)` (replacing `null`).
+4. **`asteroidle/js/asteroidle.js` → `resolveRound(false)`**: Already passes `this.currentBulletSpeed` into `solveBallisticIntercept(...)`—verify `muzzleOffset` and `this.currentBulletSpeed` match `createMuzzleBullet` identically so "True lead" and angle error remain 100% exact.
+
+### Player Readability & UX for Variable Bullet Speed
+Since bullet speed changes every round in Hard Mode, the player needs immediate, fair awareness before committing their one live shot:
+1. **HUD Muzzle Velocity Pill**: Display a compact readout next to the `HEADING` badge (visible only when `ch.bulletSpeed` is set / in Hard Mode), e.g. `VEL 0.62×` (or `SLOW` / `STD` / `FAST` color-coded amber/cyan/emerald) so the player knows the projectile speed tier at a glance.
+2. **Authentic Tracer `[T]`**: Because `testFire()` uses the exact same `this.currentBulletSpeed`, pressing `T` / tapping **TRACER** lets the player visually observe the bullet's exact travel speed across the arena before committing their live shot!
+3. *(Optional Future Hard-Mode Lever — Not Mandatory Initially)*: Once base difficulty is tuned, consider whether to cap tracers per round in Hard Mode (e.g. 2 tracers) or keep tracers unlimited. Keeping them unlimited during initial tuning makes evaluating the new speeds much easier.
+
+---
+
+## 5. Pillar 4 — Practice Hard Mode Isolation, UI & Architecture
+
+### Strict Isolation Guarantee
+- **Daily Mode (`generateDailyChallenges(dateStr)`)**: **Zero behavioral changes**. Same PRNG sequence, same rock sizes, same angles, same `17.5` bullet speed, same stats/streaks/archive/Firestore schema.
+- **Practice Standard Mode**: Keeps current `generateDailyChallenges(nowMillis)` behavior so players can compare Standard vs Hard side-by-side while tuning!
+- **Practice Hard Mode**: Invokes a new `generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFIG)` generator. Never writes to Daily stats, streaks, archive history, or Firestore.
+
+### Centralized Tuning Config (`HARD_MODE_CONFIG`)
+To make tweaking and balancing effortless, place every Hard Mode knob in one exported configuration object in [`asteroidle/js/prng.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/prng.js):
+
+```javascript
+export const HARD_MODE_CONFIG = {
+  // 1. Asteroid sizing (normalized across all 5 ROCK_SHAPES)
+  targetShapeEqRadius: 15.5,      // Reference equivalent radius (matches Shape 0)
+  baseRadiusMin: 14,              // Down from [18, 36]
+  baseRadiusMax: 21,
+  proximityFloorScale: 0.65,      // Optional: tightens flat near-miss scoring floor
+
+  // 2. Sideways v_rel crossing distribution: p(phi) ∝ |sin(phi)|^k
+  sidewaysExponentK: 4,           // 74.7% within 60°–120°, 0.04% dead-on radial
+  minShipRockDistNorm: 0.34,      // Safe ship-to-rock separation at t = 1.0s
+  minClipShipClearance: 140,      // Canonical px clearance during 1.0s preview
+  arenaMarginPx: 95,              // Keep t=0 and t=1.0s rock inside visible margins
+
+  // 3. Variable bullet speed & kinematic solvability bounds (v_rel < v_B)
+  bulletSpeedMin: 8.5,            // Canonical px/frame (standard = 17.5)
+  bulletSpeedMax: 21.0,
+  rockSpeedMin: 3.0,              // Canonical px/frame (standard = [2.66, 4.22])
+  rockSpeedMax: 7.5,
+  minSpeedRatio: 0.25,            // v_rock / v_B lower bound (prevents trivial shots)
+  maxSpeedRatio: 0.72,            // v_rock / v_B upper bound (strictly < 1.0; max lead ~46°)
+  minInterceptFrames: 8,
+  maxInterceptFrames: 135
+};
+```
+
+### UI & State Changes (De-Crowded Mobile-First Layout)
+To avoid re-introducing top-HUD crowding on mobile landscape/portrait:
+- **Keep top-right segmented toggle as 2-way**: `📅 Daily | 🎯 Practice`.
+- **Add compact Practice Difficulty toggle in `.hud-left`** (hidden in Daily mode, shown alongside `[🔄 NEW]` only when `Practice` is active):
+  - Two-state pill: `STD` / `🔥 HARD` (`#practice-difficulty-btn`), styled consistently with `.new-practice-hud-btn` (compact 28px height, red/amber glow when Hard is active).
+  - Clicking toggles between `standard` and `hard` and immediately starts a fresh practice mission in that difficulty.
+- **HUD Badge & Share Formatting**:
+  - Top-left badge: `HARD SECTOR #<num>` / `PRACTICE HARD` when Hard Mode is active.
+  - Bottom-left telemetry: show compact `VEL <factor>×` pill next to `HEADING` whenever `ch.bulletSpeed` differs from standard (or always in Hard Mode).
+  - Stats modal: `[🚀 NEW HARD PRACTICE ➔]` button text when in Hard Mode, and `shareScore()` header reads `Spaceship Flight: Asteroidle Practice Hard (Sector #<num>)`.
+- **State Persistence**:
+  - Persist `asteroidle_practice_difficulty` (`'standard' | 'hard'`) in `localStorage`.
+  - Support deep-linking via URL query params: `?mode=practice&difficulty=hard` (so refreshing while tweaking jumps straight back into Hard Mode!).
+
+---
+
+## 6. File-by-File Implementation Roadmap
+
+| Step | File | Planned Changes |
+| :---: | :--- | :--- |
+| **1** | [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js) | Add optional `ch.shapeNormScale` (default `1.0`) support in `Rock.prototype.configureFromChallenge` and sync `this.radius` with effective polygon size when `shapeNormScale !== 1.0`. Zero effect on Solo / Co-Op / AI / Daily. |
+| **2** | [`asteroidle/js/prng.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/prng.js) | Add `ROCK_SHAPE_EQ_RADII`, `HARD_MODE_CONFIG`, raised-sine crossing sampler, hierarchical `(vB, vRock)` sampler with $\rho \in [\rho_{\min}, \rho_{\max}]$, $t = 1.0\text{s}$ anchor + full-clip/intercept validator, and `generateHardPracticeChallenges(seedStr, config)`. Leave `generateDailyChallenges` untouched. |
+| **3** | [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js) | Read `ch.bulletSpeed` in `updateEntityPositions()`; pass `this.currentBulletSpeed` to `createMuzzleBullet(this.currentBulletSpeed, false)` in both `testFire()` and `fireInterceptShot()`; update HUD velocity readout; optionally scale proximity threshold floor when `ch.proximityFloorScale` is present. |
+| **4** | [`asteroidle/js/daily.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/daily.js) | Track `this.practiceDifficulty` (`'standard' | 'hard'`), persist to `localStorage` & URL params, wire `#practice-difficulty-btn`, branch `startUnlimitedPuzzle()` to call `generateHardPracticeChallenges` when `'hard'`, update HUD labels, stats modal CTA, and `shareScore()`. |
+| **5** | [`asteroidle/index.html`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/index.html) & [`asteroidle/css/asteroidle.css`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/css/asteroidle.css) | Add `#practice-difficulty-btn` next to `#new-practice-hud-btn` in `.hud-left`, add `#telemetry-vel-pill` next to `HEADING`, and add compact responsive styles for desktop + mobile landscape/portrait. |
+| **6** | [`asteroidle/js/asteroidle.bundle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.bundle.js), [`sw.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/sw.js), [`index.html`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/index.html) | Rebuild `asteroidle.bundle.js` from updated `prng.js` + `asteroidle.js` + `daily.js` (note: update bundle builder to include `prng.js` too!), and bump asset/SW cache version. |
+
+---
+
+## 7. Verification & Playtesting Plan
+
+Before pushing any implementation, verify with both automated checks and manual playtests:
+
+1. **Automated Monte Carlo Validator (Node.js — 5,000 Hard Mode Rounds)**:
+   - **Solvability Invariant**: 100% of rounds satisfy $v_{\text{rock}} < v_B$ and $\rho \in [\rho_{\min}, \rho_{\max}]$ with a valid positive quadratic root $t^* \in [t_{\min}, t_{\max}]$.
+   - **Sideways Distribution Check**: Empirical histogram of $|\phi|$ at $t = 1.0\text{s}$ matches $p(\phi) \propto |\sin\phi|^k$ (~70–75% in $[60^\circ, 120^\circ]$, < 2% within $30^\circ$ of radial).
+   - **Size Normalization Check**: Rendered equivalent radius across all 5 `ROCK_SHAPES` falls within the target compact band (no shape > 1.3× another at equal `baseRadius`).
+   - **Preview Safety Check**: 0% of rounds spawn off-screen or collide with the ship during `[0, 1.0s]`.
+   - **Daily Regression Check**: Snapshot hash of `generateDailyChallenges('2026-12-07')` is **bit-for-bit identical** before and after edits.
+2. **Syntax & Bundle Validation**:
+   - `node --check` on `game.js`, `asteroidle/js/prng.js`, `asteroidle/js/asteroidle.js`, `asteroidle/js/daily.js`, `asteroidle/js/asteroidle.bundle.js`, and `sw.js`.
+3. **Interactive Playtesting Checklist**:
+   - Confirm tracer `[T]` speed visually matches live intercept shot speed on both slow (`~0.5×`) and fast (`~1.2×`) rounds.
+   - Confirm firing at the reported `True lead` angle on a miss produces a `100 PTS` direct hit across slow, medium, and fast bullet speeds and across all 5 normalized rock shapes.
+   - Confirm Daily mode and Classic Spaceship Flight arcade modes show zero changes in asteroid sizes or bullet speeds.
+   - Confirm mobile landscape/portrait HUD remains uncrowded with the new Practice Hard toggle visible.
+
+---
+
+## 8. Open Tuning Decisions (For Review Before Implementation)
+
+1. **Asteroid Size Feel**: Should Shapes 1–4 match Shape 0's compact footprint (`targetShapeEqRadius ≈ 15.5`, `baseRadius ∈ [14, 21]`), or should Hard Mode go even slightly smaller?
+2. **Sideways Bias Strength**: Start with $k = 4$ (~75% within $60^\circ\text{–}120^\circ$, ~1.2% near-radial) or $k = 3$ (~69% sideways, ~2.6% near-radial)?
+3. **Bullet Speed Range & HUD Display**: Is `0.5×` to `1.2×` standard speed (`[8.5, 21.0]` px/frame) with a `VEL 0.65×` HUD pill + matching Tracer `[T]` what you want, or would you prefer **no numeric speed readout** (forcing players to gauge bullet speed purely by firing a Tracer `[T]` first)?
+4. **Near-Miss Scoring Strictness**: Should Hard Mode also tighten the near-miss partial-score window (`proximityFloorScale = 0.65`) or keep the same scoring curve as Daily for now?

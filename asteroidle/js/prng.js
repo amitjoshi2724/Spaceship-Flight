@@ -231,3 +231,41 @@ export function generateDailyChallenges(dateStr) {
 
     return challenges;
 }
+
+// Area-equivalent raw polygon radii for ROCK_SHAPES[0..4] in game.js
+export const ROCK_SHAPE_EQ_RADII = [14.52, 24.32, 24.49, 25.07, 27.13];
+
+// Centralized tuning config for Asteroidle Practice Hard Mode (Pillar 1 active)
+export const HARD_MODE_CONFIG = {
+    // Pillar 1: Compact & shape-normalized asteroid sizing (Asteroidle Hard Mode only)
+    targetShapeEqRadius: 15.5, // Shrinks Shapes 1-4 to match compact Shape 0 footprint
+    baseRadiusMin: 14,         // Subtle natural size variance (±20% around 17.5, down from [18, 36])
+    baseRadiusMax: 21,
+    proximityFloorScale: 0.65  // Tightens flat near-miss scoring floor to match smaller rocks
+};
+
+/**
+ * Generate 5 Practice Hard Mode asteroid challenges.
+ * Isolated from Daily Mode so Daily puzzles/stats/streaks remain 100% untouched.
+ */
+export function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFIG) {
+    const cfg = { ...HARD_MODE_CONFIG, ...(config || {}) };
+    const baseChallenges = generateDailyChallenges(seedStr);
+    const rng = createMulberry32(hashString(`asteroidle-hard-${seedStr}`));
+
+    return baseChallenges.map((ch) => {
+        const shapeEqR = ROCK_SHAPE_EQ_RADII[ch.shapeIndex] || cfg.targetShapeEqRadius;
+        // Preserve compact shapes (<= target) at 1.0x; shrink larger shapes to match while keeping silhouette
+        const shapeNormScale = Math.min(1.0, cfg.targetShapeEqRadius / shapeEqR);
+        // Subtle natural size variance across rounds
+        const baseRadius = cfg.baseRadiusMin + rng() * (cfg.baseRadiusMax - cfg.baseRadiusMin);
+
+        return {
+            ...ch,
+            baseRadius,
+            shapeNormScale,
+            proximityFloorScale: cfg.proximityFloorScale,
+            isHardMode: true
+        };
+    });
+}

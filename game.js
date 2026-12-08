@@ -1014,11 +1014,13 @@
       const avgX = sumX / chosen.x.length;
       const avgY = sumY / chosen.y.length;
 
+      const shapeNormScale = (typeof ch.shapeNormScale === 'number' && ch.shapeNormScale > 0) ? ch.shapeNormScale : 1.0;
+
       this.localPoints = [];
       for (let i = 0; i < chosen.x.length; i++) {
         this.localPoints.push({
-          x: (chosen.x[i] - avgX) * this.scale * 1.5,
-          y: (chosen.y[i] - avgY) * this.scale * 1.5
+          x: (chosen.x[i] - avgX) * this.scale * 1.5 * shapeNormScale,
+          y: (chosen.y[i] - avgY) * this.scale * 1.5 * shapeNormScale
         });
       }
 

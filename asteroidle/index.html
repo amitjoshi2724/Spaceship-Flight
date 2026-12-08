@@ -28,10 +28,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 
   <!-- Core Arcade Stylesheet from Spaceship Flight -->
-  <link rel="stylesheet" href="../style.css?v=2.3.27">
+  <link rel="stylesheet" href="../style.css?v=2.3.28">
   <!-- Asteroidle HUD, Archive & Modal Extensions -->
-  <link rel="stylesheet" href="css/asteroidle.css?v=2.3.27">
-  <link rel="stylesheet" href="css/modals.css?v=2.3.27">
+  <link rel="stylesheet" href="css/asteroidle.css?v=2.3.28">
+  <link rel="stylesheet" href="css/modals.css?v=2.3.28">
   <link rel="icon" type="image/png" sizes="64x64" href="../images/newspaceship.png">
 </head>
 
@@ -54,6 +54,10 @@
         <button id="new-practice-hud-btn" class="hud-btn new-practice-hud-btn" tabindex="-1" title="New Practice Game" style="display: none;">
           <span class="btn-icon">🔄</span>
           <span class="btn-text">NEW</span>
+        </button>
+        <button id="practice-difficulty-btn" class="hud-btn practice-diff-hud-btn" tabindex="-1" title="Toggle Practice Difficulty (Standard / Hard)" style="display: none;">
+          <span class="btn-icon">⚡</span>
+          <span class="btn-text">STD</span>
         </button>
       </div>
 
@@ -564,9 +568,9 @@
     window.ASTEROIDLE_MODE = true;
     window.SPACESHIP_ASSET_PREFIX = '../';
   </script>
-  <script src="../game.js?v=2.3.27"></script>
+  <script src="../game.js?v=2.3.28"></script>
   <!-- Load Asteroidle Controller (bundled for universal file:// and http/https offline support) -->
-  <script src="js/asteroidle.bundle.js?v=2.3.27"></script>
+  <script src="js/asteroidle.bundle.js?v=2.3.28"></script>
 </body>
 
 </html>
