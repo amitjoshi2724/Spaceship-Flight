@@ -238,36 +238,182 @@ function generateDailyChallenges(dateStr) {
 // Area-equivalent raw polygon radii for ROCK_SHAPES[0..4] in game.js
 const ROCK_SHAPE_EQ_RADII = [14.52, 24.32, 24.49, 25.07, 27.13];
 
-// Centralized tuning config for Asteroidle Practice Hard Mode (Pillar 1 active)
+// Centralized tuning config for Asteroidle Practice Hard Mode (Pillars 1 & 2 active)
 const HARD_MODE_CONFIG = {
     // Pillar 1: Compact & shape-normalized asteroid sizing (Asteroidle Hard Mode only)
     targetShapeEqRadius: 15.5, // Shrinks Shapes 1-4 to match compact Shape 0 footprint
     baseRadiusMin: 14,         // Subtle natural size variance (±20% around 17.5, down from [18, 36])
     baseRadiusMax: 21,
-    proximityFloorScale: 0.65  // Tightens flat near-miss scoring floor to match smaller rocks
+    proximityFloorScale: 0.65, // Tightens flat near-miss scoring floor to match smaller rocks
+
+    // Pillar 2: O(1) Box-Muller Wrapped Normal sideways v_rel crossing distribution around ±90°
+    sidewaysSigmaDeg: 25,      // 77.0% within 60°–120°, 1.64% near-radial, 0.27% dead-on
+    minShipRockDistPx: 340,    // Safe ship-to-rock separation at firing moment (t = 1.0s)
+    minClipShipClearance: 140, // Minimum px clearance between ship and rock during 1.0s recon clip
+    arenaMarginPx: 95,         // Keep t = 0 and t = 1.0s rock cleanly inside visible arena margins
+    minInterceptFrames: 8,
+    maxInterceptFrames: 135
 };
 
 /**
- * Generate 5 Practice Hard Mode asteroid challenges.
- * Isolated from Daily Mode so Daily puzzles/stats/streaks remain 100% untouched.
+ * O(1) loop-free Box-Muller Wrapped Normal crossing-angle sampler centered at ±90° (pure sideways).
+ */
+function sampleBoxMullerSidewaysPhi(rng, sigmaDeg) {
+    const u1 = Math.max(1e-7, rng());
+    const u2 = rng();
+    const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    const side = rng() < 0.5 ? 1 : -1;
+    const sigmaRad = (sigmaDeg * Math.PI) / 180;
+    return side * (Math.PI / 2 + sigmaRad * z);
+}
+
+/**
+ * Exact Euclidean distance from point P to segment AB.
+ */
+function distPointToSegment(px, py, ax, ay, bx, by) {
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    if (lenSq < 1e-8) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+    return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+}
+
+/**
+ * Closed-form post-clip quadratic intercept solver from firing anchor (endX, endY).
+ */
+function solvePostClipIntercept(shipX, shipY, endX, endY, vx, vy, vB, muzzleOffset = 30) {
+    const dx = endX - shipX;
+    const dy = endY - shipY;
+    const a = (vx * vx + vy * vy) - (vB * vB);
+    const b = 2 * (dx * vx + dy * vy - muzzleOffset * vB);
+    const c = (dx * dx + dy * dy) - (muzzleOffset * muzzleOffset);
+    let tHit = -1;
+    if (Math.abs(a) < 1e-6) {
+        if (Math.abs(b) > 1e-6) tHit = -c / b;
+    } else {
+        const disc = b * b - 4 * a * c;
+        if (disc >= 0) {
+            const sqrtD = Math.sqrt(disc);
+            const t1 = (-b - sqrtD) / (2 * a);
+            const t2 = (-b + sqrtD) / (2 * a);
+            if (t1 > 0 && t2 > 0) tHit = Math.min(t1, t2);
+            else if (t1 > 0) tHit = t1;
+            else if (t2 > 0) tHit = t2;
+        }
+    }
+    if (tHit <= 0) return null;
+    return {
+        tHit,
+        hitX: endX + vx * tHit,
+        hitY: endY + vy * tHit
+    };
+}
+
+/**
+ * Generate 5 Practice Hard Mode asteroid challenges (Pillars 1 & 2).
+ * Isolated from legacy Daily Mode (< 2027-01-01) so existing puzzles/stats/streaks remain 100% untouched.
  */
 function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFIG) {
     const cfg = { ...HARD_MODE_CONFIG, ...(config || {}) };
     const baseChallenges = generateDailyChallenges(seedStr);
     const rng = createMulberry32(hashString(`asteroidle-hard-${seedStr}`));
 
+    const CANON_W = 1600;
+    const CANON_H = 900;
+    const CLIP_FRAMES = 60;
+    const vScale = 1.25;
+    const vB = 14.0 * vScale; // 17.5 px/frame canonical (Pillar 3 will vary this)
+    const margin = cfg.arenaMarginPx;
+    const hitMargin = 60;
+
     return baseChallenges.map((ch) => {
+        // Pillar 1: Per-shape normalization + subtle natural size variance
         const shapeEqR = ROCK_SHAPE_EQ_RADII[ch.shapeIndex] || cfg.targetShapeEqRadius;
-        // Preserve compact shapes (<= target) at 1.0x; shrink larger shapes to match while keeping silhouette
         const shapeNormScale = Math.min(1.0, cfg.targetShapeEqRadius / shapeEqR);
-        // Subtle natural size variance across rounds
         const baseRadius = cfg.baseRadiusMin + rng() * (cfg.baseRadiusMax - cfg.baseRadiusMin);
+
+        // Pillar 2: Anchor at firing time (t = 1.0s) and sample O(1) Box-Muller sideways crossing angle
+        const rSpeed = (2.5 * ch.speed) * vScale;
+        let chosen = null;
+
+        for (let attempt = 0; attempt < 40; attempt++) {
+            const shipX = (0.14 + rng() * 0.72) * CANON_W;
+            const shipY = (0.16 + rng() * 0.68) * CANON_H;
+            const endX = margin + rng() * (CANON_W - 2 * margin);
+            const endY = margin + rng() * (CANON_H - 2 * margin);
+
+            if (Math.hypot(endX - shipX, endY - shipY) < cfg.minShipRockDistPx) continue;
+
+            const thetaLOS = Math.atan2(endY - shipY, endX - shipX);
+            const signedPhi = sampleBoxMullerSidewaysPhi(rng, cfg.sidewaysSigmaDeg);
+            const moveAngle = thetaLOS + signedPhi;
+
+            const vx = Math.cos(moveAngle) * rSpeed;
+            const vy = Math.sin(moveAngle) * rSpeed;
+
+            // Back-project t = 0 start position so recon clip ends exactly at (endX, endY)
+            const startX = endX - vx * CLIP_FRAMES;
+            const startY = endY - vy * CLIP_FRAMES;
+
+            if (startX < margin || startX > CANON_W - margin || startY < margin || startY > CANON_H - margin) {
+                continue;
+            }
+
+            // Ensure asteroid never passes directly through the ship during the 1.0s preview clip
+            if (distPointToSegment(shipX, shipY, startX, startY, endX, endY) < cfg.minClipShipClearance) {
+                continue;
+            }
+
+            // Validate exact post-clip quadratic intercept at t = 1.0s
+            const sol = solvePostClipIntercept(shipX, shipY, endX, endY, vx, vy, vB, 30);
+            if (!sol || sol.tHit < cfg.minInterceptFrames || sol.tHit > cfg.maxInterceptFrames) {
+                continue;
+            }
+            if (sol.hitX < hitMargin || sol.hitX > CANON_W - hitMargin || sol.hitY < hitMargin || sol.hitY > CANON_H - hitMargin) {
+                continue;
+            }
+
+            chosen = {
+                shipX: shipX / CANON_W,
+                shipY: shipY / CANON_H,
+                startX: startX / CANON_W,
+                startY: startY / CANON_H,
+                moveAngle
+            };
+            break;
+        }
+
+        // Deterministic guaranteed-valid pure-sideways fallback (strictly finite)
+        if (!chosen) {
+            const shipOnLeft = rng() < 0.5;
+            const shipX = (shipOnLeft ? 0.24 : 0.76) * CANON_W;
+            const shipY = 0.50 * CANON_H;
+            const endX = (shipOnLeft ? 0.64 : 0.36) * CANON_W;
+            const endY = 0.50 * CANON_H;
+            const moveDown = rng() < 0.5;
+            const moveAngle = moveDown ? (Math.PI / 2) : (-Math.PI / 2);
+            const vx = Math.cos(moveAngle) * rSpeed;
+            const vy = Math.sin(moveAngle) * rSpeed;
+            chosen = {
+                shipX: shipX / CANON_W,
+                shipY: shipY / CANON_H,
+                startX: (endX - vx * CLIP_FRAMES) / CANON_W,
+                startY: (endY - vy * CLIP_FRAMES) / CANON_H,
+                moveAngle
+            };
+        }
 
         return {
             ...ch,
             baseRadius,
             shapeNormScale,
             proximityFloorScale: cfg.proximityFloorScale,
+            startX: chosen.startX,
+            startY: chosen.startY,
+            shipX: chosen.shipX,
+            shipY: chosen.shipY,
+            moveAngle: chosen.moveAngle,
             isHardMode: true
         };
     });

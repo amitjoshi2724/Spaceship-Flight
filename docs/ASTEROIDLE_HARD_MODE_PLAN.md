@@ -1,6 +1,6 @@
 # Spaceship Flight: Asteroidle — Practice Hard Mode Design & Implementation Plan
 
-> **Document Status**: In Progress — Pillar 1 Implemented in Practice Hard Mode; Pillars 2 & 3 Pending  
+> **Document Status**: In Progress — Pillars 1 & 2 Implemented in Practice Hard Mode; Pillar 3 Pending  
 > **Target Scope**: Tuned under **Practice Hard Mode** right now; once finalized, **Daily puzzles from `2027-01-01` onwards** will use the Hard Mode generator, while **all puzzles on or before `2026-12-31`** remain permanently frozen on the legacy generator so existing 2024–2026 Daily/Archive puzzles and scores are never affected. Classic Spaceship Flight arcade modes (`Solo`, `2P Local`, `2P Online`, `AI`) remain 100% untouched.  
 > **File Location**: [docs/ASTEROIDLE_HARD_MODE_PLAN.md](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/docs/ASTEROIDLE_HARD_MODE_PLAN.md)
 
@@ -82,7 +82,7 @@ $$\sin(\Delta\theta) = \frac{\|\vec{v}_{\text{rel}}\|}{v_B} \sin\phi$$
 - When $\phi \approx \pm 90^\circ$ (sideways crossing), $|\sin\phi| \approx 1$: the lead angle is maximized and requires genuine velocity + timing estimation.
 
 ### Recommended Smooth Probability Distribution for $\phi$ (O(1) Box-Muller Wrapped Normal)
-Instead of a hard artificial cutoff or rejection sampling (which requires a loop), use the exact **Box-Muller transform** to draw a standard Normal random variable $Z \sim \mathcal{N}(0, 1)$ in **strict $O(1)$ time with zero loops**, centered at pure sideways ($\pm 90^\circ$) with a tunable angular standard deviation $\sigma$ in degrees:
+Use the exact **Box-Muller transform** to draw a standard Normal random variable $Z \sim \mathcal{N}(0, 1)$ in **strict $O(1)$ time with zero loops**, centered at pure sideways ($\pm 90^\circ$) with a tunable angular standard deviation $\sigma$ in degrees:
 
 $$Z = \sqrt{-2 \ln(u_1)} \cdot \cos(2\pi u_2), \qquad \phi = s \cdot \left(\frac{\pi}{2} + \sigma \cdot Z\right), \quad s \in \{-1, +1\}$$
 
