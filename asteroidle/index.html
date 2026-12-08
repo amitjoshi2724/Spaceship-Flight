@@ -28,10 +28,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 
   <!-- Core Arcade Stylesheet from Spaceship Flight -->
-  <link rel="stylesheet" href="../style.css?v=2.3.29">
+  <link rel="stylesheet" href="../style.css?v=2.3.30">
   <!-- Asteroidle HUD, Archive & Modal Extensions -->
-  <link rel="stylesheet" href="css/asteroidle.css?v=2.3.29">
-  <link rel="stylesheet" href="css/modals.css?v=2.3.29">
+  <link rel="stylesheet" href="css/asteroidle.css?v=2.3.30">
+  <link rel="stylesheet" href="css/modals.css?v=2.3.30">
   <link rel="icon" type="image/png" sizes="64x64" href="../images/newspaceship.png">
 </head>
 
@@ -102,11 +102,17 @@
 
     <!-- On-screen Controls (Tactile Glassmorphic Overlay from Spaceship Flight) -->
     <div id="touchControls" class="asteroidle-touch-controls">
-      <!-- Left: Heading Angle Readout + Fine-tune steppers + Continuous loop steering -->
+      <!-- Left: Heading Angle Readout + Variable Bullet Velocity Pill + Fine-tune steppers + Continuous loop steering -->
       <div class="touch-group-left">
-        <div class="telemetry-badge-pill">
-          <span class="badge-sublabel">HEADING</span>
-          <span id="telemetry-angle-val" class="angle-readout">0.0°</span>
+        <div class="telemetry-badges-row">
+          <div class="telemetry-badge-pill">
+            <span class="badge-sublabel">HEADING</span>
+            <span id="telemetry-angle-val" class="angle-readout">0.0°</span>
+          </div>
+          <div id="telemetry-vel-pill" class="telemetry-badge-pill vel-badge-pill" style="display: none;" title="Muzzle Velocity Multiplier (press [T] to test tracer speed)">
+            <span class="badge-sublabel">VEL</span>
+            <span id="telemetry-vel-val" class="angle-readout vel-readout">1.00×</span>
+          </div>
         </div>
         <div class="finetune-row">
           <button class="finetune-pill" tabindex="-1" data-step="-5">-5°</button>
@@ -568,9 +574,9 @@
     window.ASTEROIDLE_MODE = true;
     window.SPACESHIP_ASSET_PREFIX = '../';
   </script>
-  <script src="../game.js?v=2.3.29"></script>
+  <script src="../game.js?v=2.3.30"></script>
   <!-- Load Asteroidle Controller (bundled for universal file:// and http/https offline support) -->
-  <script src="js/asteroidle.bundle.js?v=2.3.29"></script>
+  <script src="js/asteroidle.bundle.js?v=2.3.30"></script>
 </body>
 
 </html>

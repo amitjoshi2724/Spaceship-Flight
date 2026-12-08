@@ -6,6 +6,7 @@
 import { 
     EPOCH_DATE_STR,
     generateDailyChallenges, 
+    generateLegacyDailyChallenges,
     generateHardPracticeChallenges,
     getTodayDateStr, 
     getPuzzleNumber, 
@@ -413,7 +414,7 @@ export class DailyManager {
         }
         this.challenges = (this.practiceDifficulty === 'hard')
             ? generateHardPracticeChallenges(nowMillis)
-            : generateDailyChallenges(nowMillis);
+            : generateLegacyDailyChallenges(nowMillis);
         this.roundScores = [];
         this.currentRound = 1;
         this.updateHeaderBanner();

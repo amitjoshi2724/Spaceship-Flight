@@ -6,6 +6,10 @@
 // Epoch for Puzzle #1: Jan 1, 2024
 export const EPOCH_DATE_STR = '2024-01-01';
 
+// Cutoff date when Daily & Archive puzzles automatically switch to Hard Mode settings.
+// All puzzles before 2027-01-01 remain permanently frozen on the legacy generator.
+export const HARD_MODE_DAILY_START_DATE = '2027-01-01';
+
 /**
  * 32-bit integer string hash (MurmurHash-inspired)
  */
@@ -84,9 +88,10 @@ export function getTodayDateStr() {
 }
 
 /**
- * Generate 5 deterministic asteroid challenge parameters for a given date
+ * Frozen legacy generator for 2024–2026 Daily/Archive puzzles and Practice Standard mode.
+ * Never modify this function so historical puzzles (dateStr < 2027-01-01) stay bit-for-bit identical.
  */
-export function generateDailyChallenges(dateStr) {
+export function generateLegacyDailyChallenges(dateStr) {
     const seedVal = hashString(`asteroidle-daily-${dateStr}`);
     const rng = createMulberry32(seedVal);
     const challenges = [];
@@ -232,10 +237,26 @@ export function generateDailyChallenges(dateStr) {
     return challenges;
 }
 
+/**
+ * Generate 5 deterministic daily challenge parameters for a given date.
+ * - Dates before 2027-01-01 (2024–2026) use the frozen legacy generator.
+ * - Dates on or after 2027-01-01 automatically use the Hard Mode generator.
+ */
+export function generateDailyChallenges(dateStr) {
+    if (
+        typeof dateStr === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(dateStr) &&
+        dateStr >= HARD_MODE_DAILY_START_DATE
+    ) {
+        return generateHardPracticeChallenges(dateStr);
+    }
+    return generateLegacyDailyChallenges(dateStr);
+}
+
 // Area-equivalent raw polygon radii for ROCK_SHAPES[0..4] in game.js
 export const ROCK_SHAPE_EQ_RADII = [14.52, 24.32, 24.49, 25.07, 27.13];
 
-// Centralized tuning config for Asteroidle Practice Hard Mode (Pillars 1 & 2 active)
+// Centralized tuning config for Asteroidle Hard Mode (Pillars 1, 2, & 3 active)
 export const HARD_MODE_CONFIG = {
     // Pillar 1: Compact & shape-normalized asteroid sizing (Asteroidle Hard Mode only)
     targetShapeEqRadius: 15.5, // Shrinks Shapes 1-4 to match compact Shape 0 footprint
@@ -249,7 +270,15 @@ export const HARD_MODE_CONFIG = {
     minClipShipClearance: 140, // Minimum px clearance between ship and rock during 1.0s recon clip
     arenaMarginPx: 95,         // Keep t = 0 and t = 1.0s rock cleanly inside visible arena margins
     minInterceptFrames: 8,
-    maxInterceptFrames: 135
+    maxInterceptFrames: 135,
+
+    // Pillar 3: Variable bullet speeds with strict v_rel < v_B solvability bounds
+    bulletSpeedMin: 8.5,       // Canonical px/frame (standard = 17.5 -> ~0.49x)
+    bulletSpeedMax: 21.0,      // Canonical px/frame (standard = 17.5 -> ~1.20x)
+    rockSpeedMin: 3.0,         // Canonical px/frame (standard = [2.66, 4.22])
+    rockSpeedMax: 7.5,
+    minSpeedRatio: 0.25,       // v_rock / v_B lower bound (prevents trivial fast-bullet shots)
+    maxSpeedRatio: 0.72        // v_rock / v_B upper bound (strictly < 1.0; max lead ~46°)
 };
 
 /**
@@ -308,19 +337,19 @@ function solvePostClipIntercept(shipX, shipY, endX, endY, vx, vy, vB, muzzleOffs
 }
 
 /**
- * Generate 5 Practice Hard Mode asteroid challenges (Pillars 1 & 2).
- * Isolated from legacy Daily Mode (< 2027-01-01) so existing puzzles/stats/streaks remain 100% untouched.
+ * Generate 5 Hard Mode asteroid challenges (Pillars 1, 2, & 3).
+ * Used for Practice Hard Mode now and for Daily Mode automatically on 2027-01-01 onwards.
  */
 export function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFIG) {
     const cfg = { ...HARD_MODE_CONFIG, ...(config || {}) };
-    const baseChallenges = generateDailyChallenges(seedStr);
+    const baseChallenges = generateLegacyDailyChallenges(seedStr);
     const rng = createMulberry32(hashString(`asteroidle-hard-${seedStr}`));
 
     const CANON_W = 1600;
     const CANON_H = 900;
     const CLIP_FRAMES = 60;
     const vScale = 1.25;
-    const vB = 14.0 * vScale; // 17.5 px/frame canonical (Pillar 3 will vary this)
+    const standardBulletSpeed = 14.0 * vScale; // 17.5 px/frame canonical
     const margin = cfg.arenaMarginPx;
     const hitMargin = 60;
 
@@ -330,11 +359,22 @@ export function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFI
         const shapeNormScale = Math.min(1.0, cfg.targetShapeEqRadius / shapeEqR);
         const baseRadius = cfg.baseRadiusMin + rng() * (cfg.baseRadiusMax - cfg.baseRadiusMin);
 
+        // Pillar 3: Hierarchical velocity sampling guaranteeing v_rel < v_B with playable ratio band
+        const vB = cfg.bulletSpeedMin + rng() * (cfg.bulletSpeedMax - cfg.bulletSpeedMin);
+        const vRockLo = Math.max(cfg.rockSpeedMin, cfg.minSpeedRatio * vB);
+        const vRockHi = Math.min(cfg.rockSpeedMax, cfg.maxSpeedRatio * vB);
+        const safeLo = Math.min(vRockLo, vRockHi);
+        const safeHi = Math.max(vRockLo, vRockHi);
+        const rSpeed = Math.min(
+            cfg.maxSpeedRatio * vB,
+            safeLo + rng() * (safeHi - safeLo)
+        );
+        const rockSpeedMult = rSpeed / (2.5 * vScale);
+
         // Pillar 2: Anchor at firing time (t = 1.0s) and sample O(1) Box-Muller sideways crossing angle
-        const rSpeed = (2.5 * ch.speed) * vScale;
         let chosen = null;
 
-        for (let attempt = 0; attempt < 40; attempt++) {
+        for (let attempt = 0; attempt < 50; attempt++) {
             const shipX = (0.14 + rng() * 0.72) * CANON_W;
             const shipY = (0.16 + rng() * 0.68) * CANON_H;
             const endX = margin + rng() * (CANON_W - 2 * margin);
@@ -362,7 +402,7 @@ export function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFI
                 continue;
             }
 
-            // Validate exact post-clip quadratic intercept at t = 1.0s
+            // Validate exact post-clip quadratic intercept using this round's exact vB
             const sol = solvePostClipIntercept(shipX, shipY, endX, endY, vx, vy, vB, 30);
             if (!sol || sol.tHit < cfg.minInterceptFrames || sol.tHit > cfg.maxInterceptFrames) {
                 continue;
@@ -381,15 +421,15 @@ export function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFI
             break;
         }
 
-        // Deterministic guaranteed-valid pure-sideways fallback (strictly finite)
+        // Deterministic guaranteed-valid pure-sideways fallback across the wide 1600px horizontal axis
         if (!chosen) {
-            const shipOnLeft = rng() < 0.5;
-            const shipX = (shipOnLeft ? 0.24 : 0.76) * CANON_W;
-            const shipY = 0.50 * CANON_H;
-            const endX = (shipOnLeft ? 0.64 : 0.36) * CANON_W;
-            const endY = 0.50 * CANON_H;
-            const moveDown = rng() < 0.5;
-            const moveAngle = moveDown ? (Math.PI / 2) : (-Math.PI / 2);
+            const shipOnTop = rng() < 0.5;
+            const shipX = 0.50 * CANON_W;
+            const shipY = (shipOnTop ? 0.24 : 0.76) * CANON_H;
+            const endX = 0.50 * CANON_W;
+            const endY = (shipOnTop ? 0.68 : 0.32) * CANON_H;
+            const moveRight = rng() < 0.5;
+            const moveAngle = moveRight ? 0 : Math.PI;
             const vx = Math.cos(moveAngle) * rSpeed;
             const vy = Math.sin(moveAngle) * rSpeed;
             chosen = {
@@ -406,6 +446,9 @@ export function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFI
             baseRadius,
             shapeNormScale,
             proximityFloorScale: cfg.proximityFloorScale,
+            speed: rockSpeedMult,
+            bulletSpeed: vB,
+            bulletSpeedFactor: vB / standardBulletSpeed,
             startX: chosen.startX,
             startY: chosen.startY,
             shipX: chosen.shipX,

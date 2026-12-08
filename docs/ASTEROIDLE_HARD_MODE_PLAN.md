@@ -1,6 +1,6 @@
 # Spaceship Flight: Asteroidle — Practice Hard Mode Design & Implementation Plan
 
-> **Document Status**: In Progress — Pillars 1 & 2 Implemented in Practice Hard Mode; Pillar 3 Pending  
+> **Document Status**: ✅ Implemented (Pillars 1–4 Complete — Live in Practice Hard Mode; Daily Rollout Scheduled Automatically for `2027-01-01` Onwards)  
 > **Target Scope**: Tuned under **Practice Hard Mode** right now; once finalized, **Daily puzzles from `2027-01-01` onwards** will use the Hard Mode generator, while **all puzzles on or before `2026-12-31`** remain permanently frozen on the legacy generator so existing 2024–2026 Daily/Archive puzzles and scores are never affected. Classic Spaceship Flight arcade modes (`Solo`, `2P Local`, `2P Online`, `AI`) remain 100% untouched.  
 > **File Location**: [docs/ASTEROIDLE_HARD_MODE_PLAN.md](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/docs/ASTEROIDLE_HARD_MODE_PLAN.md)
 
@@ -177,18 +177,19 @@ Since bullet speed changes every round in Hard Mode, the player needs immediate,
 
 ### Strict Isolation & `2027-01-01` Daily Rollout Cutoff
 - **Historical Daily / Archive Freeze (`dateStr < '2027-01-01'`)**: **Permanently frozen**. Every puzzle from `2024-01-01` through `2026-12-31` must forever call the exact legacy `generateLegacyDailyChallenges(dateStr)` algorithm (same PRNG sequence, rock sizes, angles, and `17.5` bullet speed) so past puzzles, archive replays, and existing scores never change.
-- **2027+ Daily Rollout (`HARD_MODE_DAILY_START_DATE = '2027-01-01'`)**: Once Pillars 1–3 have been playtested and locked in under Practice Hard Mode, `generateDailyChallenges(dateStr)` will branch cleanly on date:
+- **2027+ Daily Rollout (`HARD_MODE_DAILY_START_DATE = '2027-01-01'`)**: Wired cleanly in [`asteroidle/js/prng.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/prng.js):
   ```javascript
   export const HARD_MODE_DAILY_START_DATE = '2027-01-01';
 
   export function generateDailyChallenges(dateStr) {
     if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) && dateStr >= HARD_MODE_DAILY_START_DATE) {
-      return generateHardChallenges(dateStr);
+      return generateHardPracticeChallenges(dateStr);
     }
     return generateLegacyDailyChallenges(dateStr);
   }
   ```
-  - Note: Only enable this `2027-01-01` daily switch once all 3 pillars and tuning values are finalized (so 2027 puzzles stay deterministic forever once live!).
+  - All 2024–2026 Daily/Archive puzzles remain permanently frozen on `generateLegacyDailyChallenges(dateStr)`.
+  - Throughout Dec 2026, `HARD_MODE_CONFIG` can be freely tuned in Practice Hard Mode; starting `2027-01-01`, Daily puzzles automatically generate from the finalized Hard Mode config!
 - **Practice Standard Mode**: Continues using the legacy generator so players can compare Standard vs Hard side-by-side.
 - **Practice Hard Mode**: Invokes `generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFIG)` immediately for live tuning without touching Daily stats, streaks, archive history, or Firestore.
 
@@ -239,14 +240,14 @@ To avoid re-introducing top-HUD crowding on mobile landscape/portrait:
 
 ## 6. File-by-File Implementation Roadmap
 
-| Step | File | Planned Changes |
+| Step | File | Status & Changes |
 | :---: | :--- | :--- |
-| **1** | [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js) | Add optional `ch.shapeNormScale` (default `1.0`) support in `Rock.prototype.configureFromChallenge` and sync `this.radius` with effective polygon size when `shapeNormScale !== 1.0`. Zero effect on Solo / Co-Op / AI / Daily. |
-| **2** | [`asteroidle/js/prng.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/prng.js) | Add `ROCK_SHAPE_EQ_RADII`, `HARD_MODE_CONFIG`, $O(1)$ Box-Muller sideways crossing sampler, hierarchical `(vB, vRock)` sampler with $\rho \in [\rho_{\min}, \rho_{\max}]$, $t = 1.0\text{s}$ anchor + full-clip/intercept validator, and `generateHardPracticeChallenges(seedStr, config)`. Leave legacy Daily (`< 2027-01-01`) untouched. |
-| **3** | [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js) | Read `ch.bulletSpeed` in `updateEntityPositions()`; pass `this.currentBulletSpeed` to `createMuzzleBullet(this.currentBulletSpeed, false)` in both `testFire()` and `fireInterceptShot()`; update HUD velocity readout; optionally scale proximity threshold floor when `ch.proximityFloorScale` is present. |
-| **4** | [`asteroidle/js/daily.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/daily.js) | Track `this.practiceDifficulty` (`'standard' | 'hard'`), persist to `localStorage` & URL params, wire `#practice-difficulty-btn`, branch `startUnlimitedPuzzle()` to call `generateHardPracticeChallenges` when `'hard'`, update HUD labels, stats modal CTA, and `shareScore()`. |
-| **5** | [`asteroidle/index.html`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/index.html) & [`asteroidle/css/asteroidle.css`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/css/asteroidle.css) | Add `#practice-difficulty-btn` next to `#new-practice-hud-btn` in `.hud-left`, add `#telemetry-vel-pill` next to `HEADING`, and add compact responsive styles for desktop + mobile landscape/portrait. |
-| **6** | [`asteroidle/js/asteroidle.bundle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.bundle.js), [`sw.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/sw.js), [`index.html`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/index.html) | Rebuild `asteroidle.bundle.js` from updated `prng.js` + `asteroidle.js` + `daily.js` (note: update bundle builder to include `prng.js` too!), and bump asset/SW cache version. |
+| **1** | [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js) | ✅ Added optional `ch.shapeNormScale` (default `1.0`) support in `Rock.prototype.configureFromChallenge`. Zero effect on Solo / Co-Op / AI / Legacy Daily. |
+| **2** | [`asteroidle/js/prng.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/prng.js) | ✅ Added `HARD_MODE_DAILY_START_DATE = '2027-01-01'`, frozen `generateLegacyDailyChallenges`, `ROCK_SHAPE_EQ_RADII`, `HARD_MODE_CONFIG`, $O(1)$ Box-Muller sideways crossing sampler, hierarchical `(vB, vRock)` sampler with $\rho \in [0.25, 0.72]$, $t = 1.0\text{s}$ anchor + full-clip/intercept validator, and `generateHardPracticeChallenges`. |
+| **3** | [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js) | ✅ Read `ch.bulletSpeed` in `updateEntityPositions()`; pass `this.currentBulletSpeed` to `createMuzzleBullet(this.currentBulletSpeed, false)` in both `testFire()` and `fireInterceptShot()`; update `#telemetry-vel-pill` readout; scale proximity threshold floor via `ch.proximityFloorScale`. |
+| **4** | [`asteroidle/js/daily.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/daily.js) | ✅ Track `this.practiceDifficulty` (`'standard' \| 'hard'`), persist to `localStorage` & URL params, wire `#practice-difficulty-btn`, route Practice Standard to `generateLegacyDailyChallenges` and Practice Hard to `generateHardPracticeChallenges`, update HUD labels, stats modal CTA, and `shareScore()`. |
+| **5** | [`asteroidle/index.html`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/index.html) & [`asteroidle/css/asteroidle.css`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/css/asteroidle.css) | ✅ Added `#practice-difficulty-btn` next to `#new-practice-hud-btn` in `.hud-left`, added `#telemetry-vel-pill` next to `HEADING`, and added compact responsive styles. |
+| **6** | [`asteroidle/js/asteroidle.bundle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.bundle.js), [`sw.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/sw.js), [`index.html`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/index.html) | ✅ Rebuilt `asteroidle.bundle.js` from `prng.js` + `asteroidle.js` + `daily.js` and bumped asset/SW cache version to `2.3.30`. |
 
 ---
 

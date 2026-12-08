@@ -220,6 +220,13 @@
   gap: 6px;
 }
 
+.telemetry-badges-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
 .telemetry-badge-pill {
   display: inline-flex;
   align-items: center;
@@ -231,6 +238,28 @@
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   margin-bottom: 2px;
+}
+
+.vel-badge-pill {
+  border-color: rgba(249, 115, 22, 0.5);
+}
+
+.vel-readout {
+  min-width: auto !important;
+}
+
+.vel-readout.vel-slow {
+  color: #fbbf24 !important;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.5);
+}
+
+.vel-readout.vel-std {
+  color: #38bdf8 !important;
+}
+
+.vel-readout.vel-fast {
+  color: #34d399 !important;
+  text-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
 }
 
 .badge-sublabel {

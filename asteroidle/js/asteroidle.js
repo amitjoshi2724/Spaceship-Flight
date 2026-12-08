@@ -294,6 +294,7 @@ export class AsteroidleEngine {
             this.testBullets = [];
             this.trajectory = [];
             this.resetCamera();
+            this.updateVelocityUI(null);
         }
         this.updateControlsState();
     }
@@ -366,10 +367,13 @@ export class AsteroidleEngine {
         this.ship.rotation = this.ship.angle;
         this.updateAimUI();
 
-        // Authentic bullet speed from SpaceshipCore.Bullet / Spaceship
+        // Bullet speed: use round-specific speed in Hard Mode, or authentic arcade speed (17.5) in legacy Daily/Standard
         const scale = this.core.getScreenScale ? this.core.getScreenScale(this.arenaProxyCanvas) : 1.0;
         const bScale = Math.max(0.85, Math.min(1.25, scale));
-        this.currentBulletSpeed = 14.0 * bScale; // 17.5 in canonical 1600x900 space
+        const defaultBulletSpeed = 14.0 * bScale; // 17.5 in canonical 1600x900 space
+        const hasCustomBulletSpeed = (typeof ch.bulletSpeed === 'number' && ch.bulletSpeed > 0);
+        this.currentBulletSpeed = hasCustomBulletSpeed ? ch.bulletSpeed : defaultBulletSpeed;
+        this.updateVelocityUI(hasCustomBulletSpeed ? (this.currentBulletSpeed / defaultBulletSpeed) : null);
 
         // Create and configure the authentic Rock instance using SpaceshipCore.Rock (AST-M1)
         const RockClass = this.core.Rock;
@@ -452,6 +456,27 @@ export class AsteroidleEngine {
         this.setAngle(deg);
     }
 
+    updateVelocityUI(speedFactor) {
+        const velPill = document.getElementById('telemetry-vel-pill');
+        const velVal = document.getElementById('telemetry-vel-val');
+        if (!velPill || !velVal) return;
+
+        if (typeof speedFactor === 'number' && speedFactor > 0) {
+            velPill.style.display = 'inline-flex';
+            velVal.textContent = `${speedFactor.toFixed(2)}×`;
+            velVal.classList.remove('vel-slow', 'vel-std', 'vel-fast');
+            if (speedFactor < 0.80) {
+                velVal.classList.add('vel-slow');
+            } else if (speedFactor > 1.08) {
+                velVal.classList.add('vel-fast');
+            } else {
+                velVal.classList.add('vel-std');
+            }
+        } else {
+            velPill.style.display = 'none';
+        }
+    }
+
     /**
      * Test-fire a tracer bullet using Spaceship.prototype.createMuzzleBullet (AST-C3, AST-C7, AST-L1)
      */
@@ -460,7 +485,7 @@ export class AsteroidleEngine {
 
         let b = null;
         if (typeof this.ship.createMuzzleBullet === 'function') {
-            b = this.ship.createMuzzleBullet(null, false);
+            b = this.ship.createMuzzleBullet(this.currentBulletSpeed, false);
         }
         if (b) {
             b.isTracer = true;
@@ -486,7 +511,7 @@ export class AsteroidleEngine {
         this.firingElapsedFrames = 0;
 
         if (typeof this.ship.createMuzzleBullet === 'function') {
-            this.interceptBullet = this.ship.createMuzzleBullet(null, false);
+            this.interceptBullet = this.ship.createMuzzleBullet(this.currentBulletSpeed, false);
             if (this.interceptBullet) {
                 this.currentBulletSpeed = Math.hypot(this.interceptBullet.dx, this.interceptBullet.dy) || this.currentBulletSpeed;
             }
