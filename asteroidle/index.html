@@ -28,10 +28,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 
   <!-- Core Arcade Stylesheet from Spaceship Flight -->
-  <link rel="stylesheet" href="../style.css?v=2.3.30">
+  <link rel="stylesheet" href="../style.css?v=2.3.31">
   <!-- Asteroidle HUD, Archive & Modal Extensions -->
-  <link rel="stylesheet" href="css/asteroidle.css?v=2.3.30">
-  <link rel="stylesheet" href="css/modals.css?v=2.3.30">
+  <link rel="stylesheet" href="css/asteroidle.css?v=2.3.31">
+  <link rel="stylesheet" href="css/modals.css?v=2.3.31">
   <link rel="icon" type="image/png" sizes="64x64" href="../images/newspaceship.png">
 </head>
 
@@ -138,18 +138,24 @@
         </div>
       </div>
 
-      <!-- Right: Action Pills (Replay Recon + Tracer Test) paired with Arcade Fire Button -->
-      <div class="touch-group-right">
+      <!-- Center: Prominent Replay & Tracer Action Buttons -->
+      <div class="touch-group-center">
         <div class="action-pills-row">
-          <button id="replay-btn" class="ctrl-pill" tabindex="-1" title="Replay 1-second clip [R]">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
-            <span>REPLAY [R]</span>
+          <button id="replay-btn" class="ctrl-pill replay-pill" tabindex="-1" title="Replay 1-second clip [R]">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+            <span>REPLAY</span>
+            <kbd class="pill-kbd">R</kbd>
           </button>
-          <button id="test-fire-btn" class="ctrl-pill" tabindex="-1" title="Test Fire Tracer Bullet [T]">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
-            <span>TRACER [T]</span>
+          <button id="test-fire-btn" class="ctrl-pill tracer-pill" tabindex="-1" title="Test Fire Tracer Bullet [T]">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+            <span>TRACER</span>
+            <kbd class="pill-kbd">T</kbd>
           </button>
         </div>
+      </div>
+
+      <!-- Right: Arcade Fire Button -->
+      <div class="touch-group-right">
         <button id="btnFire" class="ctrl-btn action-btn fire-btn" tabindex="-1" aria-label="Fire Cannon">
           <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
             <circle cx="12" cy="12" r="4" />
@@ -528,41 +534,33 @@
           <button class="modal-close-btn" data-close="help-modal">&times;</button>
         </div>
         <div class="modal-body help-body">
-          <div class="help-step">
-            <div class="step-num">1</div>
-            <div class="step-desc">
-              <strong>Observe the 1-Second Recon Clip:</strong> Each round, an asteroid travels across deep space for exactly 1.0 second. Watch its speed, trajectory, and rotation. Press <code>[R]</code> to replay the clip as often as needed.
+          <p class="help-tldr">
+            Watch the asteroid move for <b>1 second</b>, aim ahead of its path, and fire <b>1 shot</b> to intercept it. <b>5 rounds</b> per mission (max <b>500 pts</b>).
+          </p>
+
+          <div class="help-controls-grid">
+            <div class="help-control-row highlight-ctrl">
+              <kbd class="help-kbd kbd-replay">R</kbd>
+              <div><strong>Replay Clip</strong> — Rewatch the 1s asteroid preview anytime</div>
+            </div>
+            <div class="help-control-row highlight-ctrl">
+              <kbd class="help-kbd kbd-tracer">T</kbd>
+              <div><strong>Tracer Shot</strong> — Fire a free test bullet to gauge bullet speed</div>
+            </div>
+            <div class="help-control-row">
+              <kbd class="help-kbd">← / →</kbd>
+              <div><strong>Aim Ship</strong> — Rotate (or click/drag arena &amp; use <code>±1° / ±5°</code>)</div>
+            </div>
+            <div class="help-control-row">
+              <kbd class="help-kbd kbd-fire">SPACE</kbd>
+              <div><strong>Fire</strong> — Lock in your live shot</div>
             </div>
           </div>
-          <div class="help-step">
-            <div class="step-num">2</div>
-            <div class="step-desc">
-              <strong>Calculate the Ballistic Lead:</strong> Use the on-screen <code>&lt;</code> and <code>&gt;</code> loop buttons, arrow keys, or fine-tuning <code>[-5°] [-1°] [+1°] [+5°]</code> steppers to angle your ship where the asteroid will be when the bullet arrives.
-            </div>
-          </div>
-          <div class="help-step">
-            <div class="step-num">3</div>
-            <div class="step-desc">
-              <strong>Test Fire Tracers:</strong> Press <code>[T]</code> or tap <b>TRACER</b> to test-fire a non-scoring tracer bullet to gauge laser transit flight time.
-            </div>
-          </div>
-          <div class="help-step">
-            <div class="step-num">4</div>
-            <div class="step-desc">
-              <strong>Fire Cannon:</strong> Tap the big red <b>FIRE</b> button or press <code>[SPACE]</code> to fire your interception shot. The asteroid resumes motion from its 1.0s mark in lockstep with your bullet.
-            </div>
-          </div>
-          <div class="help-step">
-            <div class="step-num">5</div>
-            <div class="step-desc">
-              <strong>Continuous Proximity Scoring:</strong>
-              <ul class="help-scoring-list">
-                <li>🎯 <b>Direct Hit:</b> 100 PTS</li>
-                <li>⚡ <b>Near-Miss:</b> Fair proximity points based on pixel distance to asteroid surface (close grazes earn 75–95+ PTS).</li>
-                <li>❌ <b>Distant Whiff:</b> 0 PTS</li>
-              </ul>
-              5 rounds per mission. Total score is out of <b>500</b>!
-            </div>
+
+          <div class="help-scoring-bar">
+            <span>🎯 <b>Direct Hit:</b> 100</span>
+            <span>⚡ <b>Near-Miss:</b> 1–99</span>
+            <span>❌ <b>Miss:</b> 0</span>
           </div>
         </div>
       </div>
@@ -574,9 +572,9 @@
     window.ASTEROIDLE_MODE = true;
     window.SPACESHIP_ASSET_PREFIX = '../';
   </script>
-  <script src="../game.js?v=2.3.30"></script>
+  <script src="../game.js?v=2.3.31"></script>
   <!-- Load Asteroidle Controller (bundled for universal file:// and http/https offline support) -->
-  <script src="js/asteroidle.bundle.js?v=2.3.30"></script>
+  <script src="js/asteroidle.bundle.js?v=2.3.31"></script>
 </body>
 
 </html>
