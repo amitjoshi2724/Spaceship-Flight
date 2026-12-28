@@ -277,3 +277,71 @@ Before pushing any implementation, verify with both automated checks and manual 
 2. **Sideways Bias Strength**: Start with $\sigma = 25^\circ$ (~77% within $60^\circ\text{–}120^\circ$, ~1.6% near-radial) or $\sigma = 30^\circ$ (~68% sideways, ~4.6% near-radial)?
 3. **Bullet Speed Range & HUD Display**: Is `0.5×` to `1.2×` standard speed (`[8.5, 21.0]` px/frame) with a `VEL 0.65×` HUD pill + matching Tracer `[T]` what you want, or would you prefer **no numeric speed readout** (forcing players to gauge bullet speed purely by firing a Tracer `[T]` first)?
 4. **Near-Miss Scoring Strictness**: Should Hard Mode also tighten the near-miss partial-score window (`proximityFloorScale = 0.65`) or keep the same scoring curve as Daily for now?
+
+---
+
+## 9. Pre-2027 Polish & Tuning Adjustments (Pending Sign-Off)
+
+The following five adjustments are planned before the `2027-01-01` Daily Hard Mode rollout. **No code has been modified yet—awaiting sign-off.**
+
+### 9.1 Display Bullet Velocity Directly Under the Ship
+- **Problem**: The `VEL 0.xx×` badge is currently tucked in the bottom-left corner next to `HEADING`, so players focused on the ship and asteroid often miss it.
+- **Planned Fix**:
+  - In [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js) (`render()`), render a crisp, color-coded glassmorphic pill directly underneath the spaceship (`ship.x`, `ship.y + ship.height * 0.72 + 12`—automatically flipping *above* the ship if the ship spawns near the bottom edge so it never clips).
+  - Color coding stays consistent: amber (`< 0.80×` slow), cyan (`0.80×–1.08×` standard), emerald (`> 1.08×` fast).
+  - Shown whenever a round has a custom `ch.bulletSpeed` (Practice Hard & 2027+ Daily) and hidden in legacy Daily / Standard Practice / Completed states.
+  - Hide the redundant bottom-left `#telemetry-vel-pill` so the corner HUD stays clean (or keep it optional if you want both).
+
+### 9.2 Widen Hard Mode Asteroid Sizes to a Small → Medium Assortment
+- **Problem**: Current Hard Mode (`targetShapeEqRadius = 15.5`, `baseRadius ∈ [14, 21]`) forces *every* asteroid into a `17.6–28.1 px` equivalent radius band—making the average round too small/punishing compared to pre-Hard-Mode asteroids (where *Small* ≈ `22 px`, *Medium/Average* ≈ `45–50 px`, and *Large* ≈ `84 px` eqR).
+- **Planned Fix**:
+  - Keep **per-shape normalization** (`shapeNormScale`) so all 5 polygon shapes keep their distinct silhouettes without any shape being 3.5× bigger than another.
+  - Expand `HARD_MODE_CONFIG` in [`asteroidle/js/prng.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/prng.js) to draw randomly across **Small → Medium** (capped strictly below old *Large*):
+    - `targetShapeEqRadius: 16.0`
+    - `baseRadiusMin: 15` → **Small** (`~20.7 px` eqR / `~41 px` diameter)
+    - `baseRadiusMax: 34` → **Medium** (`~47.0 px` eqR / `~94 px` diameter — matching the pre-Hard-Mode average, while eliminating the old `84 px` eqR / `~210 px` tip-to-tip *Large* rocks!)
+  - Result: Every round still varies naturally in size, with a balanced Small-to-Medium mix instead of all tiny rocks.
+
+### 9.3 Smoother, More Generous Near-Miss Scoring Curve
+- **Problem**: Hard Mode currently shrinks the flat near-miss floor by `proximityFloorScale = 0.65`, giving a cutoff of only `88.9 px` on `1600×900`. On a typical `500 px` shot, a `15°` error misses the asteroid surface by `~105 px`—immediately scoring **0 PTS**.
+- **Planned Fix**:
+  - Raise the proximity scoring envelope in [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js) (`resolveRound` and the off-screen `scoreThreshold` check in `update()`):
+    - Change Hard Mode `proximityFloorScale` from `0.65` to **`2.0`** (yielding `threshold = Math.max(190 * sizeFactor, R * 5.0) ≈ 274 px` surface miss cutoff on `1600×900`), with a smooth power decay `score = Math.round(100 * Math.pow(1 - missDist / threshold, 1.5))`.
+  - **Expected score curve (typical `500 px` shot, `R = 28 px`, `threshold = 274 px`):**
+    | Shot Accuracy | Approx. Surface Miss | Current Score | New Score |
+    | :--- | :---: | :---: | :---: |
+    | Direct Hit | `0 px` | `100` | `100` |
+    | Close Graze (~2° off) | `15 px` | `78` | `92` |
+    | ~5° off | `25 px` | `64` | `87` |
+    | ~10° off | `60 px` | `23` | `69` |
+    | **~15° off** | **`105 px`** | **`0`** | **`48`** |
+    | ~25° off | `185 px` | `0` | `19` |
+    | ~35°+ whiff | `≥ 274 px` | `0` | `0` |
+
+### 9.4 Airtight Grazing Collision Detection Audit & Fix
+Auditing [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js#L1150-L1220) (`containsPoint`, `getSweptSurfaceDistance`, `containsBullet`) and [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js#L804-L832) uncovered **three real causes of grazing misses**:
+1. **Visual Halo > Collision Radius (`game.js:891–895`)**: `Bullet.draw()` renders `visualRadius` (`7.92 px`) **plus `ctx.shadowBlur = 10`** (an extra ~5–7 px bright plasma halo), and `Rock.draw()` adds a `2 px` outline stroke. When the bullet's visible glowing edge kisses the rock's outline, mathematical center-to-edge distance can be `9–11 px` (`> 7.92 px`), registering a `1–3 px` miss.
+2. **Sub-Frame Rock Rotation Ignored During Sweep (`game.js:1172–1198`)**: `rock.rotation` advances *before* `getSweptSurfaceDistance(b, dtSteps)` runs, so the swept segment is only tested against the end-of-frame polygon—a spinning jagged corner grazed mid-frame can rotate out of the bullet's path by frame end.
+3. **Broad-Phase Radius Undershoot (`game.js:1153, 1216`)**: `containsPoint` and `containsBullet` reject points beyond `this.radius * 1.6`, whereas un-normalized Shape 4 vertices reach `2.02 * this.radius`.
+
+- **Planned Fix**:
+  1. Precompute exact `this.boundingRadius = max(hypot(pt.x, pt.y))` on `Rock` and use it in `containsPoint` / `containsBullet` broad-phase checks.
+  2. When a bullet is within broad-phase range of a spinning rock, evaluate `getSweptSurfaceDistance` across **2–3 rotational sub-steps** (interpolating `rock.rotation` from `t0` to `t1`) so rotating corners can never dodge a bullet between frames.
+  3. Add a small visual-parity graze tolerance (`+3.0 px` for bullet glow + rock outline stroke) in Asteroidle's hit check (`surfaceDist <= 3.0`) so any bullet that visibly grazes the asteroid's outline registers cleanly as a `100 PTS` Direct Hit.
+
+### 9.5 How Angle Error Works Today — and Upgrading to True Hit-Window Error
+- **How Angle Error Is Computed Right Now ([`asteroidle/js/asteroidle.js:916–946`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js#L916-L946))**:
+  - Currently, it solves **one single center-to-center intercept angle** (`optimalDeg`) using `solveBallisticIntercept(ship.x, ship.y, rockEnd.x, rockEnd.y, rock.dx, rock.dy, bulletSpeed, muzzleOffset)`.
+  - It then reports `angleDiff = |ship.angle - optimalDeg|`—the angular distance to the **asteroid's exact center**, **NOT** the distance to the nearest edge of the valid collision range!
+  - Example: If the asteroid spans a valid winning window of `[42.0°, 48.0°]` (center `45.0°`) and you shoot `49.0°`, you only missed the rock's edge by **`1.0°`**, yet the game currently reports **`Error: 4.0° CW`**.
+- **Proposed Upgrade (Exact Hit-Window Endpoint Error)**:
+  - At round resolution (on a miss), compute the **actual valid collision angle interval $[\theta_{\min}, \theta_{\max}]$** around `optimalDeg` by running a fast bounded binary search (`~10` steps per side, `< 0.2 ms` total) using the exact swept-polygon collision check (or analytically via $\theta^* \pm \arcsin((R_{\text{eff}} + r_b)/D^*)$ as a fallback).
+  - Compute **Edge Error** = angular distance to the **closer endpoint** of $[\theta_{\min}, \theta_{\max}]$ (`min(|angle - thetaMin|, |angle - thetaMax|)`).
+  - Display in the round result telemetry:
+    > `Missed edge by 1.2° CW (Hit window: 42.1°–47.9° | Center: 45.0°)`
+  - This gives players honest, exact feedback on how close they were to a direct hit while still showing the center bullseye angle.
+
+---
+
+### Sign-Off Summary (Section 9)
+Reply to confirm (or tweak any numbers, e.g., Medium upper size cap, 15° target score ~48 pts, or whether you want the exact hit-window angle error in 9.5) and I'll implement, verify, rebuild the bundle, and push everything before `2027-01-01`!
