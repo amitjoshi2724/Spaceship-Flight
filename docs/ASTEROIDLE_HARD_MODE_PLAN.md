@@ -302,32 +302,41 @@ The following five adjustments are planned before the `2027-01-01` Daily Hard Mo
     - `baseRadiusMax: 34` → **Medium** (`~47.0 px` eqR / `~94 px` diameter — matching the pre-Hard-Mode average, while eliminating the old `84 px` eqR / `~210 px` tip-to-tip *Large* rocks!)
   - Result: Every round still varies naturally in size, with a balanced Small-to-Medium mix instead of all tiny rocks.
 
-### 9.3 Smoother, More Generous Near-Miss Scoring Curve
-- **Problem**: Hard Mode currently shrinks the flat near-miss floor by `proximityFloorScale = 0.65`, giving a cutoff of only `88.9 px` on `1600×900`. On a typical `500 px` shot, a `15°` error misses the asteroid surface by `~105 px`—immediately scoring **0 PTS**.
-- **Planned Fix**:
-  - Raise the proximity scoring envelope in [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js) (`resolveRound` and the off-screen `scoreThreshold` check in `update()`):
-    - Change Hard Mode `proximityFloorScale` from `0.65` to **`2.0`** (yielding `threshold = Math.max(190 * sizeFactor, R * 5.0) ≈ 274 px` surface miss cutoff on `1600×900`), with a smooth power decay `score = Math.round(100 * Math.pow(1 - missDist / threshold, 1.5))`.
-  - **Expected score curve (typical `500 px` shot, `R = 28 px`, `threshold = 274 px`):**
-    | Shot Accuracy | Approx. Surface Miss | Current Score | New Score |
-    | :--- | :---: | :---: | :---: |
-    | Direct Hit | `0 px` | `100` | `100` |
-    | Close Graze (~2° off) | `15 px` | `78` | `92` |
-    | ~5° off | `25 px` | `64` | `87` |
-    | ~10° off | `60 px` | `23` | `69` |
-    | **~15° off** | **`105 px`** | **`0`** | **`48`** |
-    | ~25° off | `185 px` | `0` | `19` |
-    | ~35°+ whiff | `≥ 274 px` | `0` | `0` |
+### 9.3 Screen-Size-Agnostic, Generous Near-Miss Scoring (Angle-Based)
+- **Problem**: Scoring currently uses raw surface miss distance in canonical pixels with a tight `88.9 px` Hard Mode cutoff, so a `15°` error at `500 px` range (`~105 px` miss) immediately scores **0 PTS**—and pixel distance also unfairly penalizes long-range shots compared to close-range shots for the exact same aiming accuracy.
+- **Planned Fix (Unified with 9.5 — Pure Angular Scoring)**:
+  - Score misses directly from the **Edge Angle Error $\Delta\theta_{\text{edge}}$** (degrees from the closer endpoint of the valid hit-angle window $[\theta_{\min}, \theta_{\max}]$ computed in Section 9.5)—100% independent of screen size, zoom, resolution, and shot distance:
+    - Direct Hit ($\Delta\theta_{\text{edge}} = 0^\circ$): **`100 PTS`**
+    - Miss ($\Delta\theta_{\text{edge}} > 0^\circ$):
+      $$\text{score} = \begin{cases} \operatorname{clamp}\!\left(\operatorname{round}\!\left(100 \cdot \left(1 - \dfrac{\Delta\theta_{\text{edge}}}{\theta_{\max}}\right)^{1.45}\right),\; 1,\; 99\right) & \text{if } \Delta\theta_{\text{edge}} < \theta_{\max} \\ 0 & \text{if } \Delta\theta_{\text{edge}} \ge \theta_{\max} \end{cases}$$
+      with tunable cutoff `maxScoringAngleErrorDeg = 35` and exponent `angleScoreExponent = 1.45` in `HARD_MODE_CONFIG`.
+  - **Expected score curve (same at any screen size or shot distance):**
+    | Edge Angle Error ($\Delta\theta_{\text{edge}}$) | New Score |
+    | :---: | :---: |
+    | `0°` (Direct Hit) | `100` |
+    | `1°` | `96` |
+    | `3°` | `88` |
+    | `5°` | `80` |
+    | `10°` | `61` |
+    | **`15°`** | **`44`** |
+    | `20°` | `29` |
+    | `25°` | `16` |
+    | `30°` | `6` |
+    | `≥ 35°` | `0` |
+  - Keep legacy Daily puzzles (`< 2027-01-01`) on their existing scoring formula (or apply angular scoring only when `ch.isHardMode` is true—confirm during sign-off if you want Daily `< 2027` untouched).
 
 ### 9.4 Airtight Grazing Collision Detection Audit & Fix
-Auditing [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js#L1150-L1220) (`containsPoint`, `getSweptSurfaceDistance`, `containsBullet`) and [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js#L804-L832) uncovered **three real causes of grazing misses**:
-1. **Visual Halo > Collision Radius (`game.js:891–895`)**: `Bullet.draw()` renders `visualRadius` (`7.92 px`) **plus `ctx.shadowBlur = 10`** (an extra ~5–7 px bright plasma halo), and `Rock.draw()` adds a `2 px` outline stroke. When the bullet's visible glowing edge kisses the rock's outline, mathematical center-to-edge distance can be `9–11 px` (`> 7.92 px`), registering a `1–3 px` miss.
-2. **Sub-Frame Rock Rotation Ignored During Sweep (`game.js:1172–1198`)**: `rock.rotation` advances *before* `getSweptSurfaceDistance(b, dtSteps)` runs, so the swept segment is only tested against the end-of-frame polygon—a spinning jagged corner grazed mid-frame can rotate out of the bullet's path by frame end.
-3. **Broad-Phase Radius Undershoot (`game.js:1153, 1216`)**: `containsPoint` and `containsBullet` reject points beyond `this.radius * 1.6`, whereas un-normalized Shape 4 vertices reach `2.02 * this.radius`.
+Auditing [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js#L1150-L1220) (`containsPoint`, `getSweptSurfaceDistance`, `containsBullet`) and [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js#L804-L832) uncovered **two real physics bugs** causing grazing misses (no visual-halo fudge needed):
+1. **Broad-Phase Radius Undershoot (`game.js:1153, 1216`)**:
+   - `containsPoint` and `containsBullet` hardcode an early-exit broad-phase check at `this.radius * 1.6`.
+   - However, `Rock` computes vertices as `(rawPt - centroid) * (this.radius / 25) * 1.5 = rawDist * 0.06 * this.radius`.
+   - In `ROCK_SHAPES`, Shapes 1–3 reach `rawDist ≈ 28.4` (`1.70 × this.radius`) and Shape 4 reaches `rawDist = 33.71` (`2.02 × this.radius`)—so bullets grazing the outer tips of Shapes 1–4 can be silently rejected by the `1.6 × this.radius` shortcut before polygon collision even runs!
+2. **Sub-Frame Rock Rotation Ignored During Sweep (`game.js:1172–1198`)**:
+   - `rock.rotation` advances *before* `getSweptSurfaceDistance(b, dtSteps)` runs, so the swept bullet segment is only tested against the end-of-frame polygon—a spinning corner grazed mid-frame can rotate out of the bullet's path by frame end.
 
-- **Planned Fix**:
-  1. Precompute exact `this.boundingRadius = max(hypot(pt.x, pt.y))` on `Rock` and use it in `containsPoint` / `containsBullet` broad-phase checks.
-  2. When a bullet is within broad-phase range of a spinning rock, evaluate `getSweptSurfaceDistance` across **2–3 rotational sub-steps** (interpolating `rock.rotation` from `t0` to `t1`) so rotating corners can never dodge a bullet between frames.
-  3. Add a small visual-parity graze tolerance (`+3.0 px` for bullet glow + rock outline stroke) in Asteroidle's hit check (`surfaceDist <= 3.0`) so any bullet that visibly grazes the asteroid's outline registers cleanly as a `100 PTS` Direct Hit.
+- **Planned Fix (Pure Physics, Zero Artificial Forgiveness)**:
+  1. Precompute exact `this.boundingRadius = max(hypot(pt.x, pt.y))` from `this.localPoints` in `Rock` constructor and `configureFromChallenge`, and replace `this.radius * 1.6` with `this.boundingRadius` in `containsPoint` and `containsBullet`.
+  2. When a bullet is within broad-phase range of a spinning rock, evaluate `getSweptSurfaceDistance` across **3 rotational sub-steps** (interpolating `rock.rotation` from `t0` to `t1`) so rotating polygon corners can never slip past a bullet between frames.
 
 ### 9.5 How Angle Error Works Today — and Upgrading to True Hit-Window Error
 - **How Angle Error Is Computed Right Now ([`asteroidle/js/asteroidle.js:916–946`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js#L916-L946))**:
