@@ -2439,28 +2439,28 @@ class AsteroidleEngine {
         }
 
         const label = `VEL ${factor.toFixed(2)}×`;
-        const shipHalfH = (this.ship.height || 52) * 0.72;
-        const padY = 16;
+        const shipHalfH = (this.ship.height || 60) * 0.72;
+        const padY = 22;
         let badgeY = this.ship.y + shipHalfH + padY;
-        if (badgeY > this.height - 34) {
+        if (badgeY > this.height - 44) {
             badgeY = this.ship.y - shipHalfH - padY;
         }
-        const badgeX = Math.max(60, Math.min(this.width - 60, this.ship.x));
+        const badgeX = Math.max(85, Math.min(this.width - 85, this.ship.x));
 
         ctx.save();
-        ctx.font = '800 13px "Share Tech Mono", monospace';
+        ctx.font = '800 19px "Share Tech Mono", monospace';
         const textW = ctx.measureText(label).width;
-        const pillW = textW + 18;
-        const pillH = 24;
+        const pillW = textW + 26;
+        const pillH = 34;
         const left = badgeX - pillW * 0.5;
         const top = badgeY - pillH * 0.5;
 
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
         ctx.strokeStyle = borderColor;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 2;
         if (typeof ctx.roundRect === 'function') {
             ctx.beginPath();
-            ctx.roundRect(left, top, pillW, pillH, 6);
+            ctx.roundRect(left, top, pillW, pillH, 8);
             ctx.fill();
             ctx.stroke();
         } else {
