@@ -266,7 +266,7 @@ const HARD_MODE_CONFIG = {
     baseRadiusMin: 15,         // Small (~20.7 px eqR)
     baseRadiusMax: 34,         // Medium (~47.0 px eqR — matches pre-Hard-Mode average, excludes old 84px Large)
     maxScoringAngleErrorDeg: 35,
-    angleScoreExponent: 1.45,
+    angleScoreExponent: 1.6,
 
     // Pillar 2: O(1) Box-Muller Wrapped Normal sideways v_rel crossing distribution around ±90°
     sidewaysSigmaDeg: 25,      // 77.0% within 60°–120°, 1.64% near-radial, 0.27% dead-on
@@ -2163,7 +2163,7 @@ class AsteroidleEngine {
                 : 35;
             const angleExp = (this.challenge && typeof this.challenge.angleScoreExponent === 'number')
                 ? this.challenge.angleScoreExponent
-                : 1.45;
+                : 1.6;
 
             if (edgeErrorDeg < maxAngleErr) {
                 score = Math.max(1, Math.min(99, Math.round(100 * Math.pow(1 - edgeErrorDeg / maxAngleErr, angleExp))));

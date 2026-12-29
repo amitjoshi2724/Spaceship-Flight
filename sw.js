@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spaceship-flight-2.3.34';
+const CACHE_NAME = 'spaceship-flight-2.3.35';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

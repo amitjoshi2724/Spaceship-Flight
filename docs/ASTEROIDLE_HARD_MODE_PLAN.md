@@ -308,20 +308,20 @@ All five adjustments below have been signed off, implemented, verified, and depl
   - Score misses directly from the **Edge Angle Error $\Delta\theta_{\text{edge}}$** (degrees from the closer endpoint of the valid hit-angle window $[\theta_{\min}, \theta_{\max}]$ computed in Section 9.5)—100% independent of screen size, zoom, resolution, and shot distance:
     - Direct Hit ($\Delta\theta_{\text{edge}} = 0^\circ$): **`100 PTS`**
     - Miss ($\Delta\theta_{\text{edge}} > 0^\circ$):
-      $$\text{score} = \begin{cases} \operatorname{clamp}\!\left(\operatorname{round}\!\left(100 \cdot \left(1 - \dfrac{\Delta\theta_{\text{edge}}}{\theta_{\max}}\right)^{1.45}\right),\; 1,\; 99\right) & \text{if } \Delta\theta_{\text{edge}} < \theta_{\max} \\ 0 & \text{if } \Delta\theta_{\text{edge}} \ge \theta_{\max} \end{cases}$$
-      with tunable cutoff `maxScoringAngleErrorDeg = 35` and exponent `angleScoreExponent = 1.45` in `HARD_MODE_CONFIG`.
+      $$\text{score} = \begin{cases} \operatorname{clamp}\!\left(\operatorname{round}\!\left(100 \cdot \left(1 - \dfrac{\Delta\theta_{\text{edge}}}{\theta_{\max}}\right)^{1.6}\right),\; 1,\; 99\right) & \text{if } \Delta\theta_{\text{edge}} < \theta_{\max} \\ 0 & \text{if } \Delta\theta_{\text{edge}} \ge \theta_{\max} \end{cases}$$
+      with tunable cutoff `maxScoringAngleErrorDeg = 35` and exponent `angleScoreExponent = 1.6` in `HARD_MODE_CONFIG`.
   - **Expected score curve (same at any screen size or shot distance):**
     | Edge Angle Error ($\Delta\theta_{\text{edge}}$) | New Score |
     | :---: | :---: |
     | `0°` (Direct Hit) | `100` |
-    | `1°` | `96` |
-    | `3°` | `88` |
-    | `5°` | `80` |
-    | `10°` | `61` |
-    | **`15°`** | **`44`** |
-    | `20°` | `29` |
-    | `25°` | `16` |
-    | `30°` | `6` |
+    | `1°` | `95` |
+    | `3°` | `87` |
+    | `5°` | `78` |
+    | `10°` | `58` |
+    | **`15°`** | **`41`** |
+    | `20°` | `26` |
+    | `25°` | `13` |
+    | `30°` | `4` |
     | `≥ 35°` | `0` |
   - Applied to **all Asteroidle puzzles (2024–2026 + 2027+)**—does not alter any puzzle seed or asteroid trajectory, and does not overwrite already-saved historical scores.
 

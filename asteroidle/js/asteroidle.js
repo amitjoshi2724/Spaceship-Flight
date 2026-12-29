@@ -937,7 +937,7 @@ export class AsteroidleEngine {
                 : 35;
             const angleExp = (this.challenge && typeof this.challenge.angleScoreExponent === 'number')
                 ? this.challenge.angleScoreExponent
-                : 1.45;
+                : 1.6;
 
             if (edgeErrorDeg < maxAngleErr) {
                 score = Math.max(1, Math.min(99, Math.round(100 * Math.pow(1 - edgeErrorDeg / maxAngleErr, angleExp))));
