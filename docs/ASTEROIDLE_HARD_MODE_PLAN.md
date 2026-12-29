@@ -284,13 +284,13 @@ Before pushing any implementation, verify with both automated checks and manual 
 
 The following five adjustments are planned before the `2027-01-01` Daily Hard Mode rollout. **No code has been modified yet—awaiting sign-off.**
 
-### 9.1 Display Bullet Velocity Directly Under the Ship
+### 9.1 Display Bullet Velocity Directly Under the Ship (All Modes & Years)
 - **Problem**: The `VEL 0.xx×` badge is currently tucked in the bottom-left corner next to `HEADING`, so players focused on the ship and asteroid often miss it.
 - **Planned Fix**:
   - In [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js) (`render()`), render a crisp, color-coded glassmorphic pill directly underneath the spaceship (`ship.x`, `ship.y + ship.height * 0.72 + 12`—automatically flipping *above* the ship if the ship spawns near the bottom edge so it never clips).
   - Color coding stays consistent: amber (`< 0.80×` slow), cyan (`0.80×–1.08×` standard), emerald (`> 1.08×` fast).
-  - Shown whenever a round has a custom `ch.bulletSpeed` (Practice Hard & 2027+ Daily) and hidden in legacy Daily / Standard Practice / Completed states.
-  - Hide the redundant bottom-left `#telemetry-vel-pill` so the corner HUD stays clean (or keep it optional if you want both).
+  - Shown on **all active Asteroidle rounds** (including 2024–2026 Archive/Legacy puzzles as `1.00×`, Practice Standard, Practice Hard, and 2027+ Daily) so players always have consistent muzzle velocity context when switching between modes/years; hidden only in `COMPLETED` state.
+  - Hide the redundant bottom-left `#telemetry-vel-pill` so the corner HUD stays clean.
 
 ### 9.2 Widen Hard Mode Asteroid Sizes to a Small → Medium Assortment
 - **Problem**: Current Hard Mode (`targetShapeEqRadius = 15.5`, `baseRadius ∈ [14, 21]`) forces *every* asteroid into a `17.6–28.1 px` equivalent radius band—making the average round too small/punishing compared to pre-Hard-Mode asteroids (where *Small* ≈ `22 px`, *Medium/Average* ≈ `45–50 px`, and *Large* ≈ `84 px` eqR).
@@ -323,7 +323,7 @@ The following five adjustments are planned before the `2027-01-01` Daily Hard Mo
     | `25°` | `16` |
     | `30°` | `6` |
     | `≥ 35°` | `0` |
-  - Keep legacy Daily puzzles (`< 2027-01-01`) on their existing scoring formula (or apply angular scoring only when `ch.isHardMode` is true—confirm during sign-off if you want Daily `< 2027` untouched).
+  - Applied to **all Asteroidle puzzles (2024–2026 + 2027+)**—does not alter any puzzle seed or asteroid trajectory, and does not overwrite already-saved historical scores.
 
 ### 9.4 Airtight Grazing Collision Detection Audit & Fix
 Auditing [`game.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/game.js#L1150-L1220) (`containsPoint`, `getSweptSurfaceDistance`, `containsBullet`) and [`asteroidle/js/asteroidle.js`](file:///Users/amitjoshi2724/Desktop/Spaceship-Flight/asteroidle/js/asteroidle.js#L804-L832) uncovered **two real physics bugs** causing grazing misses (no visual-halo fudge needed):
