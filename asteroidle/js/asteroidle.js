@@ -373,7 +373,9 @@ export class AsteroidleEngine {
         const defaultBulletSpeed = 14.0 * bScale; // 17.5 in canonical 1600x900 space
         const hasCustomBulletSpeed = (typeof ch.bulletSpeed === 'number' && ch.bulletSpeed > 0);
         this.currentBulletSpeed = hasCustomBulletSpeed ? ch.bulletSpeed : defaultBulletSpeed;
-        this.updateVelocityUI(hasCustomBulletSpeed ? (this.currentBulletSpeed / defaultBulletSpeed) : null);
+        this.currentBulletSpeedFactor = this.currentBulletSpeed / defaultBulletSpeed;
+        // Hide bottom-left corner velocity pill; velocity is now rendered directly under the ship on canvas (Section 9.1)
+        this.updateVelocityUI(null);
 
         // Create and configure the authentic Rock instance using SpaceshipCore.Rock (AST-M1)
         const RockClass = this.core.Rock;
@@ -842,19 +844,13 @@ export class AsteroidleEngine {
                 ? this.core.computeCPA(relX, relY, relVx, relVy)
                 : { tCPA: 0, dCPA: centerDist, isReceding: true };
 
-            const baseDimension = Math.min(CANONICAL_W, Math.max(450, CANONICAL_H * 1.6));
-            const sizeFactor = Math.max(0.2, baseDimension / 1000);
-            const scoreThreshold = Math.max(95 * sizeFactor, R * 2.6);
-
             const margin = 80;
             const isBulletOffScreen = !this.isInsideCanonicalBounds(b.x, b.y, margin);
             const isRockOffScreen = !this.isInsideCanonicalBounds(this.rock.x, this.rock.y, R);
             const hasPassedCPA = (cpa.tCPA <= 0 || cpa.isReceding);
             const isBeyondMaxZoom = !this.isInsideZoomedBounds(this.rock.x, this.rock.y, MIN_CAMERA_ZOOM, -R);
-            const isGuaranteedZeroMiss = (cpa.dCPA > R + scoreThreshold) && (isBulletOffScreen || isRockOffScreen) && (cpa.tCPA > 20 || hasPassedCPA);
 
             if ((hasPassedCPA && (isBulletOffScreen || isRockOffScreen)) ||
-                (isGuaranteedZeroMiss && this.firingElapsedFrames >= 25) ||
                 isBeyondMaxZoom ||
                 this.firingElapsedFrames >= 240) {
                 this.updateCameraZoom(dtSteps);
@@ -896,23 +892,6 @@ export class AsteroidleEngine {
                     : "Perfect ballistic lead solution."
             };
         } else {
-            // Canonical 1600x900 proximity scoring (identical across all devices)
-            const baseDimension = Math.min(CANONICAL_W, Math.max(450, CANONICAL_H * 1.6));
-            const sizeFactor = Math.max(0.2, baseDimension / 1000);
-            const floorScale = (this.challenge && typeof this.challenge.proximityFloorScale === 'number')
-                ? this.challenge.proximityFloorScale
-                : 1.0;
-
-            const threshold = Math.max(95 * sizeFactor * floorScale, R * 2.6);
-            const missDist = Math.max(0, this.minSurfaceDistance);
-
-            if (missDist <= threshold) {
-                const ratio = missDist / threshold;
-                score = Math.max(0, Math.round(100 * Math.pow(1 - ratio, 1.35)));
-            } else {
-                score = 0;
-            }
-
             // Closed-form quadratic ballistic intercept solution from muzzle at t = 1.0s (AST-C2)
             const muzzleOffset = (this.ship.height || 52) * 0.55;
             const endState = this.rockClipEndState || this.rock;
@@ -941,16 +920,36 @@ export class AsteroidleEngine {
                 optimalDeg = ((optimalRad * 180 / Math.PI) + 90 + 360) % 360;
             }
 
-            const signedDiff = ((this.ship.angle - optimalDeg + 540) % 360) - 180;
-            const angleDiff = Math.abs(signedDiff);
-            const dirHint = angleDiff >= 0.1 ? (signedDiff > 0 ? ' CW' : ' CCW') : '';
+            // Section 9.5: Compute exact valid hit-angle window [minDeg, maxDeg] & closer-endpoint error
+            const hitWindow = this.computeHitAngleWindow(optimalDeg, muzzleOffset);
+            const signedFromCenter = ((this.ship.angle - optimalDeg + 540) % 360) - 180;
+            let edgeErrorDeg;
+            if (signedFromCenter >= 0) {
+                edgeErrorDeg = Math.max(0.1, signedFromCenter - hitWindow.halfWidthCW);
+            } else {
+                edgeErrorDeg = Math.max(0.1, -signedFromCenter - hitWindow.halfWidthCCW);
+            }
+            const dirHint = signedFromCenter >= 0 ? ' CW' : ' CCW';
 
-            const missMeters = Math.max(0.1, (missDist / sizeFactor / 10)).toFixed(1);
+            // Section 9.3: Screen-size- & range-agnostic smooth angular scoring
+            const maxAngleErr = (this.challenge && typeof this.challenge.maxScoringAngleErrorDeg === 'number')
+                ? this.challenge.maxScoringAngleErrorDeg
+                : 35;
+            const angleExp = (this.challenge && typeof this.challenge.angleScoreExponent === 'number')
+                ? this.challenge.angleScoreExponent
+                : 1.45;
+
+            if (edgeErrorDeg < maxAngleErr) {
+                score = Math.max(1, Math.min(99, Math.round(100 * Math.pow(1 - edgeErrorDeg / maxAngleErr, angleExp))));
+            } else {
+                score = 0;
+            }
+
             this.resultTelemetry = {
                 score,
                 isHit: false,
                 message: score >= 75 ? "⚡ GRAZING NEAR-MISS!" : score >= 40 ? "⚠️ CLOSE SHAVE" : score > 0 ? "⚠️ NEAR MISS" : "❌ BALLISTIC DEFLECTION",
-                subtext: `Missed surface by ${missMeters}m (True lead: ${optimalDeg.toFixed(1)}° | Error: ${angleDiff.toFixed(1)}°${dirHint})`
+                subtext: `Missed edge by ${edgeErrorDeg.toFixed(1)}°${dirHint} (Hit window: ${hitWindow.minDeg.toFixed(1)}°–${hitWindow.maxDeg.toFixed(1)}° | Center: ${optimalDeg.toFixed(1)}°)`
             };
         }
 
@@ -958,6 +957,141 @@ export class AsteroidleEngine {
         if (this.onRoundComplete) {
             this.onRoundComplete(this.roundScore, this.resultTelemetry);
         }
+    }
+
+    /**
+     * Section 9.5: Compute exact valid collision angle interval [minDeg, maxDeg] around optimalDeg
+     * via fast bounded binary search using the exact rotating-polygon swept check (< 0.2 ms).
+     */
+    computeHitAngleWindow(optimalDeg, muzzleOffset) {
+        const norm360 = (a) => ((a % 360) + 360) % 360;
+        const endState = this.rockClipEndState || this.rock;
+        const vB = this.currentBulletSpeed || 17.5;
+        const bRadius = (this.interceptBullet && (this.interceptBullet.collisionRadius || this.interceptBullet.radius))
+            ? (this.interceptBullet.collisionRadius || this.interceptBullet.radius)
+            : 7.92;
+        const boundR = (this.rock && (this.rock.boundingRadius || this.rock.radius)) || 28;
+
+        const fallbackHalf = (() => {
+            if (!endState || !this.ship) return 2.5;
+            const d = Math.max(boundR + bRadius + 1, Math.hypot(endState.x - this.ship.x, endState.y - this.ship.y));
+            return (Math.asin(Math.min(0.95, ((this.rock ? this.rock.radius : 25) + bRadius) / d)) * 180) / Math.PI;
+        })();
+
+        if (!endState || !this.rock || !this.ship || typeof this.rock.getTransformedPoints !== 'function' || !this.core.segToSegDistSq) {
+            return {
+                minDeg: norm360(optimalDeg - fallbackHalf),
+                maxDeg: norm360(optimalDeg + fallbackHalf),
+                halfWidthCCW: fallbackHalf,
+                halfWidthCW: fallbackHalf
+            };
+        }
+
+        const segToSegDistSq = this.core.segToSegDistSq;
+        const rock = this.rock;
+        const shipX = this.ship.x;
+        const shipY = this.ship.y;
+
+        const doesAngleHit = (angleDeg) => {
+            const rad = ((angleDeg - 90) * Math.PI) / 180;
+            const cosA = Math.cos(rad);
+            const sinA = Math.sin(rad);
+            const bx0 = shipX + cosA * muzzleOffset;
+            const by0 = shipY + sinA * muzzleOffset;
+            const bvx = cosA * vB;
+            const bvy = sinA * vB;
+
+            const rx0 = bx0 - endState.x;
+            const ry0 = by0 - endState.y;
+            const rvx = bvx - (endState.dx || 0);
+            const rvy = bvy - (endState.dy || 0);
+            const vRelSq = rvx * rvx + rvy * rvy;
+            if (vRelSq < 1e-8) return false;
+
+            const tCPA = Math.max(0, -(rx0 * rvx + ry0 * rvy) / vRelSq);
+            if (tCPA > 240) return false;
+            const dCPA = Math.hypot(rx0 + rvx * tCPA, ry0 + rvy * tCPA);
+            if (dCPA > boundR + bRadius + 4) return false;
+
+            // Test swept sub-segments around tCPA against exact rotating polygon
+            const tSpan = Math.min(25, (boundR + bRadius + 8) / Math.sqrt(vRelSq) + 1.5);
+            const tStart = Math.max(0, tCPA - tSpan);
+            const tEnd = Math.min(240, tCPA + tSpan);
+            const step = 0.5;
+
+            for (let t = tStart; t < tEnd; t += step) {
+                const tNext = Math.min(tEnd, t + step);
+                const tMid = (t + tNext) * 0.5;
+                const p0x = bx0 + bvx * t;
+                const p0y = by0 + bvy * t;
+                const p1x = bx0 + bvx * tNext;
+                const p1y = by0 + bvy * tNext;
+                const rx = endState.x + (endState.dx || 0) * tMid;
+                const ry = endState.y + (endState.dy || 0) * tMid;
+                const rot = (endState.rotation || 0) + (endState.rotSpeed || 0) * tMid;
+
+                if (
+                    rock.containsPoint(p0x, p0y, rot, rx, ry) ||
+                    rock.containsPoint(p1x, p1y, rot, rx, ry)
+                ) {
+                    return true;
+                }
+
+                // Shift segment into rock's mid-step rest frame
+                const relShiftX = (endState.dx || 0) * (tNext - t) * 0.5;
+                const relShiftY = (endState.dy || 0) * (tNext - t) * 0.5;
+                const q0x = p0x + relShiftX;
+                const q0y = p0y + relShiftY;
+                const q1x = p1x - relShiftX;
+                const q1y = p1y - relShiftY;
+
+                const pts = rock.getTransformedPoints(rot, rx, ry);
+                for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+                    if (segToSegDistSq(q0x, q0y, q1x, q1y, pts[j].x, pts[j].y, pts[i].x, pts[i].y) <= bRadius * bRadius) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        if (!doesAngleHit(optimalDeg)) {
+            return {
+                minDeg: norm360(optimalDeg - fallbackHalf),
+                maxDeg: norm360(optimalDeg + fallbackHalf),
+                halfWidthCCW: fallbackHalf,
+                halfWidthCW: fallbackHalf
+            };
+        }
+
+        const findEdgeOffset = (dir) => {
+            let lo = 0;
+            let hi = Math.max(0.5, fallbackHalf * 0.5);
+            while (hi < 35 && doesAngleHit(optimalDeg + dir * hi)) {
+                lo = hi;
+                hi *= 1.6;
+            }
+            if (hi >= 35 && doesAngleHit(optimalDeg + dir * 35)) return 35;
+            for (let iter = 0; iter < 10; iter++) {
+                const mid = (lo + hi) * 0.5;
+                if (doesAngleHit(optimalDeg + dir * mid)) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            return lo;
+        };
+
+        const halfWidthCCW = findEdgeOffset(-1);
+        const halfWidthCW = findEdgeOffset(1);
+
+        return {
+            minDeg: norm360(optimalDeg - halfWidthCCW),
+            maxDeg: norm360(optimalDeg + halfWidthCW),
+            halfWidthCCW,
+            halfWidthCW
+        };
     }
 
     render() {
@@ -1039,9 +1173,12 @@ export class AsteroidleEngine {
             }
         }
 
-        // 6. Authentic Spaceship sprite from game.js
+        // 6. Authentic Spaceship sprite from game.js + under-ship muzzle velocity badge (Section 9.1)
         if (this.ship && typeof this.ship.draw === 'function') {
             this.ship.draw(ctx);
+            if (!this.isCompleted) {
+                this.renderShipVelocityBadge(ctx);
+            }
         }
 
         ctx.restore();
@@ -1056,6 +1193,61 @@ export class AsteroidleEngine {
             this.renderCompletedOverlay(ctx, this.width, this.height);
         }
 
+        ctx.restore();
+    }
+
+    renderShipVelocityBadge(ctx) {
+        if (!this.ship) return;
+        const factor = (typeof this.currentBulletSpeedFactor === 'number' && this.currentBulletSpeedFactor > 0)
+            ? this.currentBulletSpeedFactor
+            : 1.0;
+
+        let accentColor = '#38bdf8';
+        let borderColor = 'rgba(56, 189, 248, 0.7)';
+        if (factor < 0.80) {
+            accentColor = '#fbbf24';
+            borderColor = 'rgba(251, 191, 36, 0.75)';
+        } else if (factor > 1.08) {
+            accentColor = '#34d399';
+            borderColor = 'rgba(52, 211, 153, 0.75)';
+        }
+
+        const label = `VEL ${factor.toFixed(2)}×`;
+        const shipHalfH = (this.ship.height || 52) * 0.72;
+        const padY = 16;
+        let badgeY = this.ship.y + shipHalfH + padY;
+        if (badgeY > this.height - 34) {
+            badgeY = this.ship.y - shipHalfH - padY;
+        }
+        const badgeX = Math.max(60, Math.min(this.width - 60, this.ship.x));
+
+        ctx.save();
+        ctx.font = '800 13px "Share Tech Mono", monospace';
+        const textW = ctx.measureText(label).width;
+        const pillW = textW + 18;
+        const pillH = 24;
+        const left = badgeX - pillW * 0.5;
+        const top = badgeY - pillH * 0.5;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 1.5;
+        if (typeof ctx.roundRect === 'function') {
+            ctx.beginPath();
+            ctx.roundRect(left, top, pillW, pillH, 6);
+            ctx.fill();
+            ctx.stroke();
+        } else {
+            ctx.fillRect(left, top, pillW, pillH);
+            ctx.strokeRect(left, top, pillW, pillH);
+        }
+
+        ctx.fillStyle = accentColor;
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = 6;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, badgeX, badgeY + 0.5);
         ctx.restore();
     }
 

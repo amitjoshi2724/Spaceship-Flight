@@ -256,13 +256,14 @@ export function generateDailyChallenges(dateStr) {
 // Area-equivalent raw polygon radii for ROCK_SHAPES[0..4] in game.js
 export const ROCK_SHAPE_EQ_RADII = [14.52, 24.32, 24.49, 25.07, 27.13];
 
-// Centralized tuning config for Asteroidle Hard Mode (Pillars 1, 2, & 3 active)
+// Centralized tuning config for Asteroidle Hard Mode (Pillars 1–4 + Section 9 active)
 export const HARD_MODE_CONFIG = {
-    // Pillar 1: Compact & shape-normalized asteroid sizing (Asteroidle Hard Mode only)
-    targetShapeEqRadius: 15.5, // Shrinks Shapes 1-4 to match compact Shape 0 footprint
-    baseRadiusMin: 14,         // Subtle natural size variance (±20% around 17.5, down from [18, 36])
-    baseRadiusMax: 21,
-    proximityFloorScale: 0.65, // Tightens flat near-miss scoring floor to match smaller rocks
+    // Pillar 1 + Section 9.2: Shape-normalized Small → Medium asteroid assortment (Asteroidle Hard Mode only)
+    targetShapeEqRadius: 16.0, // Normalizes Shapes 1-4 to consistent footprint while preserving silhouettes
+    baseRadiusMin: 15,         // Small (~20.7 px eqR)
+    baseRadiusMax: 34,         // Medium (~47.0 px eqR — matches pre-Hard-Mode average, excludes old 84px Large)
+    maxScoringAngleErrorDeg: 35,
+    angleScoreExponent: 1.45,
 
     // Pillar 2: O(1) Box-Muller Wrapped Normal sideways v_rel crossing distribution around ±90°
     sidewaysSigmaDeg: 25,      // 77.0% within 60°–120°, 1.64% near-radial, 0.27% dead-on
@@ -445,7 +446,8 @@ export function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFI
             ...ch,
             baseRadius,
             shapeNormScale,
-            proximityFloorScale: cfg.proximityFloorScale,
+            maxScoringAngleErrorDeg: cfg.maxScoringAngleErrorDeg,
+            angleScoreExponent: cfg.angleScoreExponent,
             speed: rockSpeedMult,
             bulletSpeed: vB,
             bulletSpeedFactor: vB / standardBulletSpeed,

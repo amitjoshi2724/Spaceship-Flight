@@ -983,12 +983,15 @@
       const avgY = sumY / chosen.y.length;
 
       this.localPoints = [];
+      let maxVertDist = 0;
       for (let i = 0; i < chosen.x.length; i++) {
-        this.localPoints.push({
-          x: (chosen.x[i] - avgX) * this.scale * 1.5,
-          y: (chosen.y[i] - avgY) * this.scale * 1.5
-        });
+        const lx = (chosen.x[i] - avgX) * this.scale * 1.5;
+        const ly = (chosen.y[i] - avgY) * this.scale * 1.5;
+        this.localPoints.push({ x: lx, y: ly });
+        const d = Math.hypot(lx, ly);
+        if (d > maxVertDist) maxVertDist = d;
       }
+      this.boundingRadius = Math.max(this.radius, maxVertDist);
     }
 
     configureFromChallenge(ch, arenaW, arenaH) {
@@ -1017,12 +1020,15 @@
       const shapeNormScale = (typeof ch.shapeNormScale === 'number' && ch.shapeNormScale > 0) ? ch.shapeNormScale : 1.0;
 
       this.localPoints = [];
+      let maxVertDist = 0;
       for (let i = 0; i < chosen.x.length; i++) {
-        this.localPoints.push({
-          x: (chosen.x[i] - avgX) * this.scale * 1.5 * shapeNormScale,
-          y: (chosen.y[i] - avgY) * this.scale * 1.5 * shapeNormScale
-        });
+        const lx = (chosen.x[i] - avgX) * this.scale * 1.5 * shapeNormScale;
+        const ly = (chosen.y[i] - avgY) * this.scale * 1.5 * shapeNormScale;
+        this.localPoints.push({ x: lx, y: ly });
+        const d = Math.hypot(lx, ly);
+        if (d > maxVertDist) maxVertDist = d;
       }
+      this.boundingRadius = Math.max(this.radius, maxVertDist);
 
       const speedMult = typeof ch.speed === 'number' ? ch.speed : 1.0;
       const speedMagnitude = (2.5 * speedMult) * Math.max(0.85, Math.min(1.25, scale));
@@ -1051,12 +1057,15 @@
       return this;
     }
 
-    getTransformedPoints() {
-      const cos = Math.cos(this.rotation);
-      const sin = Math.sin(this.rotation);
+    getTransformedPoints(customRotation = null, customX = null, customY = null) {
+      const rot = customRotation !== null ? customRotation : this.rotation;
+      const rx = customX !== null ? customX : this.x;
+      const ry = customY !== null ? customY : this.y;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
       return this.localPoints.map((pt) => ({
-        x: this.x + (pt.x * cos - pt.y * sin),
-        y: this.y + (pt.x * sin + pt.y * cos)
+        x: rx + (pt.x * cos - pt.y * sin),
+        y: ry + (pt.x * sin + pt.y * cos)
       }));
     }
 
@@ -1149,12 +1158,15 @@
     }
 
     // Ray-casting point-in-polygon from Polygon.java (contains method)
-    containsPoint(px, py) {
-      // Quick radius test first
-      const distSq = (px - this.x) ** 2 + (py - this.y) ** 2;
-      if (distSq > (this.radius * 1.6) ** 2) return false;
+    containsPoint(px, py, customRotation = null, customX = null, customY = null) {
+      const rx = customX !== null ? customX : this.x;
+      const ry = customY !== null ? customY : this.y;
+      // Exact broad-phase radius test using precomputed polygon boundingRadius
+      const boundR = this.boundingRadius || (this.radius * 2.1);
+      const distSq = (px - rx) ** 2 + (py - ry) ** 2;
+      if (distSq > boundR * boundR) return false;
 
-      const pts = this.getTransformedPoints();
+      const pts = this.getTransformedPoints(customRotation, rx, ry);
       let inside = false;
       for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
         const xi = pts[i].x,
@@ -1168,7 +1180,7 @@
       return inside;
     }
 
-    // Continuous Relative-Frame Swept Surface Distance (Swept Capsule vs Moving Polygon):
+    // Continuous Relative-Frame Swept Surface Distance (Swept Capsule vs Rotating Polygon):
     // Returns 0 if the bullet's swept capsule in the rock's rest frame touches or penetrates the polygon,
     // or the exact shortest Euclidean distance (> 0) from the bullet's collision envelope to the polygon surface.
     getSweptSurfaceDistance(bullet, dtSteps = 1) {
@@ -1179,27 +1191,47 @@
       const relDy = (bullet.dy !== undefined ? bullet.dy : 0) - (this.dy || 0);
       const p0x = p1x - relDx * dtSteps;
       const p0y = p1y - relDy * dtSteps;
-      const midX = (p0x + p1x) * 0.5;
-      const midY = (p0y + p1y) * 0.5;
 
-      if (this.containsPoint(p1x, p1y) || this.containsPoint(p0x, p0y) || this.containsPoint(midX, midY)) {
-        return 0;
-      }
+      const rotSpeed = this.rotSpeed || 0;
+      const subSteps = (Math.abs(rotSpeed) > 1e-6 && dtSteps > 0) ? 3 : 1;
+      let bestDistSq = Infinity;
 
-      const pts = this.getTransformedPoints();
-      let minDistSq = Infinity;
-      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-        const dSq = segToSegDistSq(p0x, p0y, p1x, p1y, pts[j].x, pts[j].y, pts[i].x, pts[i].y);
-        if (dSq < minDistSq) {
-          minDistSq = dSq;
-          if (minDistSq === 0) return 0;
+      for (let s = 0; s < subSteps; s++) {
+        const u0 = s / subSteps;
+        const u1 = (s + 1) / subSteps;
+        const uMid = (u0 + u1) * 0.5;
+        const q0x = p0x + (p1x - p0x) * u0;
+        const q0y = p0y + (p1y - p0y) * u0;
+        const q1x = p0x + (p1x - p0x) * u1;
+        const q1y = p0y + (p1y - p0y) * u1;
+        const midX = (q0x + q1x) * 0.5;
+        const midY = (q0y + q1y) * 0.5;
+        const rotMid = subSteps > 1
+          ? (this.rotation - rotSpeed * dtSteps * (1 - uMid))
+          : this.rotation;
+
+        if (
+          this.containsPoint(q1x, q1y, rotMid) ||
+          this.containsPoint(q0x, q0y, rotMid) ||
+          this.containsPoint(midX, midY, rotMid)
+        ) {
+          return 0;
+        }
+
+        const pts = this.getTransformedPoints(rotMid);
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const dSq = segToSegDistSq(q0x, q0y, q1x, q1y, pts[j].x, pts[j].y, pts[i].x, pts[i].y);
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            if (bestDistSq === 0) return 0;
+          }
         }
       }
 
-      return Math.max(0, Math.sqrt(minDistSq) - bRadius);
+      return Math.max(0, Math.sqrt(bestDistSq) - bRadius);
     }
 
-    // Mathematically exact Continuous Collision Detection (Swept Capsule vs Moving Polygon):
+    // Mathematically exact Continuous Collision Detection (Swept Capsule vs Rotating Polygon):
     // Returns true if bullet body touches the polygon, or if relative swept trajectory crossed/grazed it
     containsBullet(bullet, dtSteps = 1) {
       const bRadius = bullet.collisionRadius || bullet.radius || 3;
@@ -1210,12 +1242,13 @@
       const p0x = p1x - relDx * dtSteps;
       const p0y = p1y - relDy * dtSteps;
 
-      // Broad-phase bounding circle check against the relative swept segment midpoint & radius
+      // Exact broad-phase bounding circle check against the relative swept segment midpoint & radius
+      const boundR = this.boundingRadius || (this.radius * 2.1);
       const midX = (p0x + p1x) * 0.5;
       const midY = (p0y + p1y) * 0.5;
       const distSq = (midX - this.x) ** 2 + (midY - this.y) ** 2;
       const stepLen = Math.hypot(relDx * dtSteps, relDy * dtSteps);
-      const maxDist = this.radius * 1.6 + bRadius + stepLen * 0.5;
+      const maxDist = boundR + bRadius + stepLen * 0.5;
       if (distSq > maxDist * maxDist) return false;
 
       return this.getSweptSurfaceDistance(bullet, dtSteps) <= 0;

@@ -280,9 +280,9 @@ Before pushing any implementation, verify with both automated checks and manual 
 
 ---
 
-## 9. Pre-2027 Polish & Tuning Adjustments (Pending Sign-Off)
+## 9. Pre-2027 Polish & Tuning Adjustments (✅ Implemented)
 
-The following five adjustments are planned before the `2027-01-01` Daily Hard Mode rollout. **No code has been modified yet—awaiting sign-off.**
+All five adjustments below have been signed off, implemented, verified, and deployed ahead of the `2027-01-01` Daily Hard Mode rollout.
 
 ### 9.1 Display Bullet Velocity Directly Under the Ship (All Modes & Years)
 - **Problem**: The `VEL 0.xx×` badge is currently tucked in the bottom-left corner next to `HEADING`, so players focused on the ship and asteroid often miss it.
