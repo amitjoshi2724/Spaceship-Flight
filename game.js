@@ -1514,7 +1514,8 @@
       }
 
       const userScale = (this.scalePercent || 100) / 100;
-      this.width = Math.round(basePx * userScale);
+      const defaultBoost = 1.15; // +15% larger default ship across Spaceship Flight & Asteroidle
+      this.width = Math.round(basePx * defaultBoost * userScale);
       this.height = this.width;
     }
 
