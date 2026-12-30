@@ -931,16 +931,18 @@ export class AsteroidleEngine {
             }
             const dirHint = signedFromCenter >= 0 ? ' CW' : ' CCW';
 
-            // Section 9.3: Screen-size- & range-agnostic smooth angular scoring
+            // Section 9.3: Screen-size- & range-agnostic smooth angular scoring with hit-window steepness p(W)
             const maxAngleErr = (this.challenge && typeof this.challenge.maxScoringAngleErrorDeg === 'number')
                 ? this.challenge.maxScoringAngleErrorDeg
                 : 35;
-            const angleExp = (this.challenge && typeof this.challenge.angleScoreExponent === 'number')
+            const baseAngleExp = (this.challenge && typeof this.challenge.angleScoreExponent === 'number')
                 ? this.challenge.angleScoreExponent
                 : 1.6;
+            const hitWindowWidthDeg = Math.max(0.5, (hitWindow.halfWidthCCW || 0) + (hitWindow.halfWidthCW || 0));
+            const effectiveExp = Math.max(1.15, Math.min(2.2, baseAngleExp * Math.pow(hitWindowWidthDeg / 8.0, 0.25)));
 
             if (edgeErrorDeg < maxAngleErr) {
-                score = Math.max(1, Math.min(99, Math.round(100 * Math.pow(1 - edgeErrorDeg / maxAngleErr, angleExp))));
+                score = Math.max(1, Math.min(99, Math.round(100 * Math.pow(1 - edgeErrorDeg / maxAngleErr, effectiveExp))));
             } else {
                 score = 0;
             }

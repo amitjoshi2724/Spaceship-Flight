@@ -300,6 +300,7 @@ All five adjustments below have been signed off, implemented, verified, and depl
     - `targetShapeEqRadius: 16.0`
     - `baseRadiusMin: 15` → **Small** (`~20.7 px` eqR / `~41 px` diameter)
     - `baseRadiusMax: 34` → **Medium** (`~47.0 px` eqR / `~94 px` diameter — matching the pre-Hard-Mode average, while eliminating the old `84 px` eqR / `~210 px` tip-to-tip *Large* rocks!)
+    - `baseRadiusSkewPower: 1.5` → Gentle $O(1)$ power-law skew ($R_{\min} + (R_{\max} - R_{\min}) \cdot u^{1.5}$) biasing the average toward the smaller half (~63% in `15–24.5`, mean `~30.8 px` eqR) while still allowing Medium asteroids.
   - Result: Every round still varies naturally in size, with a balanced Small-to-Medium mix instead of all tiny rocks.
 
 ### 9.3 Screen-Size-Agnostic, Generous Near-Miss Scoring (Angle-Based)
@@ -307,22 +308,18 @@ All five adjustments below have been signed off, implemented, verified, and depl
 - **Planned Fix (Unified with 9.5 — Pure Angular Scoring)**:
   - Score misses directly from the **Edge Angle Error $\Delta\theta_{\text{edge}}$** (degrees from the closer endpoint of the valid hit-angle window $[\theta_{\min}, \theta_{\max}]$ computed in Section 9.5)—100% independent of screen size, zoom, resolution, and shot distance:
     - Direct Hit ($\Delta\theta_{\text{edge}} = 0^\circ$): **`100 PTS`**
-    - Miss ($\Delta\theta_{\text{edge}} > 0^\circ$):
-      $$\text{score} = \begin{cases} \operatorname{clamp}\!\left(\operatorname{round}\!\left(100 \cdot \left(1 - \dfrac{\Delta\theta_{\text{edge}}}{\theta_{\max}}\right)^{1.6}\right),\; 1,\; 99\right) & \text{if } \Delta\theta_{\text{edge}} < \theta_{\max} \\ 0 & \text{if } \Delta\theta_{\text{edge}} \ge \theta_{\max} \end{cases}$$
-      with tunable cutoff `maxScoringAngleErrorDeg = 35` and exponent `angleScoreExponent = 1.6` in `HARD_MODE_CONFIG`.
+    - Miss ($\Delta\theta_{\text{edge}} > 0^\circ$): fixed `35°` cutoff with hit-window-adjusted curve steepness $p(W) = \operatorname{clamp}\!\left(1.6 \cdot (W / 8^\circ)^{0.25},\; 1.15,\; 2.2\right)$ where $W = \theta_{\max} - \theta_{\min}$:
+      $$\text{score} = \begin{cases} \operatorname{clamp}\!\left(\operatorname{round}\!\left(100 \cdot \left(1 - \dfrac{\Delta\theta_{\text{edge}}}{\theta_{\max}}\right)^{p(W)}\right),\; 1,\; 99\right) & \text{if } \Delta\theta_{\text{edge}} < \theta_{\max} \\ 0 & \text{if } \Delta\theta_{\text{edge}} \ge \theta_{\max} \end{cases}$$
+      with `maxScoringAngleErrorDeg = 35` and base `angleScoreExponent = 1.6` in `HARD_MODE_CONFIG`.
   - **Expected score curve (same at any screen size or shot distance):**
-    | Edge Angle Error ($\Delta\theta_{\text{edge}}$) | New Score |
-    | :---: | :---: |
-    | `0°` (Direct Hit) | `100` |
-    | `1°` | `95` |
-    | `3°` | `87` |
-    | `5°` | `78` |
-    | `10°` | `58` |
-    | **`15°`** | **`41`** |
-    | `20°` | `26` |
-    | `25°` | `13` |
-    | `30°` | `4` |
-    | `≥ 35°` | `0` |
+    | Edge Angle Error ($\Delta\theta_{\text{edge}}$) | Narrow `3°` Rock ($p \approx 1.25$) | Typical `8°` Rock ($p = 1.60$) | Wide `16°` Rock ($p \approx 1.90$) |
+    | :---: | :---: | :---: | :---: |
+    | `0°` (Direct Hit) | `100` | `100` | `100` |
+    | `5°` | `82` | `78` | `74` |
+    | `10°` | `66` | `58` | `51` |
+    | **`15°`** | **`50`** | **`41`** | **`34`** |
+    | `25°` | `21` | `13` | `9` |
+    | `≥ 35°` | `0` | `0` | `0` |
   - Applied to **all Asteroidle puzzles (2024–2026 + 2027+)**—does not alter any puzzle seed or asteroid trajectory, and does not overwrite already-saved historical scores.
 
 ### 9.4 Airtight Grazing Collision Detection Audit & Fix

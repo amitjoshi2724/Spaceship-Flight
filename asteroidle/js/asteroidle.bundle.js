@@ -265,6 +265,7 @@ const HARD_MODE_CONFIG = {
     targetShapeEqRadius: 16.0, // Normalizes Shapes 1-4 to consistent footprint while preserving silhouettes
     baseRadiusMin: 15,         // Small (~20.7 px eqR)
     baseRadiusMax: 34,         // Medium (~47.0 px eqR — matches pre-Hard-Mode average, excludes old 84px Large)
+    baseRadiusSkewPower: 1.5,  // Gentle O(1) power-law skew (u^1.5) toward smaller end (~63% in lower half)
     maxScoringAngleErrorDeg: 35,
     angleScoreExponent: 1.6,
 
@@ -358,10 +359,11 @@ function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFIG) {
     const hitMargin = 60;
 
     return baseChallenges.map((ch) => {
-        // Pillar 1: Per-shape normalization + subtle natural size variance
+        // Pillar 1 + Section 9.2: Per-shape normalization + gentle power-law skew toward smaller rocks
         const shapeEqR = ROCK_SHAPE_EQ_RADII[ch.shapeIndex] || cfg.targetShapeEqRadius;
         const shapeNormScale = Math.min(1.0, cfg.targetShapeEqRadius / shapeEqR);
-        const baseRadius = cfg.baseRadiusMin + rng() * (cfg.baseRadiusMax - cfg.baseRadiusMin);
+        const skewPower = (typeof cfg.baseRadiusSkewPower === 'number' && cfg.baseRadiusSkewPower > 0) ? cfg.baseRadiusSkewPower : 1.0;
+        const baseRadius = cfg.baseRadiusMin + Math.pow(rng(), skewPower) * (cfg.baseRadiusMax - cfg.baseRadiusMin);
 
         // Pillar 3: Hierarchical velocity sampling guaranteeing v_rel < v_B with playable ratio band
         const vB = cfg.bulletSpeedMin + rng() * (cfg.bulletSpeedMax - cfg.bulletSpeedMin);
@@ -2157,16 +2159,18 @@ class AsteroidleEngine {
             }
             const dirHint = signedFromCenter >= 0 ? ' CW' : ' CCW';
 
-            // Section 9.3: Screen-size- & range-agnostic smooth angular scoring
+            // Section 9.3: Screen-size- & range-agnostic smooth angular scoring with hit-window steepness p(W)
             const maxAngleErr = (this.challenge && typeof this.challenge.maxScoringAngleErrorDeg === 'number')
                 ? this.challenge.maxScoringAngleErrorDeg
                 : 35;
-            const angleExp = (this.challenge && typeof this.challenge.angleScoreExponent === 'number')
+            const baseAngleExp = (this.challenge && typeof this.challenge.angleScoreExponent === 'number')
                 ? this.challenge.angleScoreExponent
                 : 1.6;
+            const hitWindowWidthDeg = Math.max(0.5, (hitWindow.halfWidthCCW || 0) + (hitWindow.halfWidthCW || 0));
+            const effectiveExp = Math.max(1.15, Math.min(2.2, baseAngleExp * Math.pow(hitWindowWidthDeg / 8.0, 0.25)));
 
             if (edgeErrorDeg < maxAngleErr) {
-                score = Math.max(1, Math.min(99, Math.round(100 * Math.pow(1 - edgeErrorDeg / maxAngleErr, angleExp))));
+                score = Math.max(1, Math.min(99, Math.round(100 * Math.pow(1 - edgeErrorDeg / maxAngleErr, effectiveExp))));
             } else {
                 score = 0;
             }
