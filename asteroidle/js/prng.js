@@ -263,8 +263,9 @@ export const HARD_MODE_CONFIG = {
     baseRadiusMin: 15,         // Small (~20.7 px eqR)
     baseRadiusMax: 34,         // Medium (~47.0 px eqR — matches pre-Hard-Mode average, excludes old 84px Large)
     baseRadiusSkewPower: 1.5,  // Gentle O(1) power-law skew (u^1.5) toward smaller end (~63% in lower half)
-    maxScoringAngleErrorDeg: 35,
-    angleScoreExponent: 1.6,
+    maxScoringAngleErrorDeg: 30,
+    angleScoreExponent: 2.0,
+    angleWindowAlpha: 0.30,
 
     // Pillar 2: O(1) Box-Muller Wrapped Normal sideways v_rel crossing distribution around ±90°
     sidewaysSigmaDeg: 25,      // 77.0% within 60°–120°, 1.64% near-radial, 0.27% dead-on
@@ -450,6 +451,7 @@ export function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFI
             shapeNormScale,
             maxScoringAngleErrorDeg: cfg.maxScoringAngleErrorDeg,
             angleScoreExponent: cfg.angleScoreExponent,
+            angleWindowAlpha: cfg.angleWindowAlpha,
             speed: rockSpeedMult,
             bulletSpeed: vB,
             bulletSpeedFactor: vB / standardBulletSpeed,

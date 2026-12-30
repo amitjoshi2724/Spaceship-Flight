@@ -266,8 +266,9 @@ const HARD_MODE_CONFIG = {
     baseRadiusMin: 15,         // Small (~20.7 px eqR)
     baseRadiusMax: 34,         // Medium (~47.0 px eqR — matches pre-Hard-Mode average, excludes old 84px Large)
     baseRadiusSkewPower: 1.5,  // Gentle O(1) power-law skew (u^1.5) toward smaller end (~63% in lower half)
-    maxScoringAngleErrorDeg: 35,
-    angleScoreExponent: 1.6,
+    maxScoringAngleErrorDeg: 30,
+    angleScoreExponent: 2.0,
+    angleWindowAlpha: 0.30,
 
     // Pillar 2: O(1) Box-Muller Wrapped Normal sideways v_rel crossing distribution around ±90°
     sidewaysSigmaDeg: 25,      // 77.0% within 60°–120°, 1.64% near-radial, 0.27% dead-on
@@ -453,6 +454,7 @@ function generateHardPracticeChallenges(seedStr, config = HARD_MODE_CONFIG) {
             shapeNormScale,
             maxScoringAngleErrorDeg: cfg.maxScoringAngleErrorDeg,
             angleScoreExponent: cfg.angleScoreExponent,
+            angleWindowAlpha: cfg.angleWindowAlpha,
             speed: rockSpeedMult,
             bulletSpeed: vB,
             bulletSpeedFactor: vB / standardBulletSpeed,
@@ -2162,12 +2164,15 @@ class AsteroidleEngine {
             // Section 9.3: Screen-size- & range-agnostic smooth angular scoring with hit-window steepness p(W)
             const maxAngleErr = (this.challenge && typeof this.challenge.maxScoringAngleErrorDeg === 'number')
                 ? this.challenge.maxScoringAngleErrorDeg
-                : 35;
+                : 30;
             const baseAngleExp = (this.challenge && typeof this.challenge.angleScoreExponent === 'number')
                 ? this.challenge.angleScoreExponent
-                : 1.6;
+                : 2.0;
+            const windowAlpha = (this.challenge && typeof this.challenge.angleWindowAlpha === 'number')
+                ? this.challenge.angleWindowAlpha
+                : 0.30;
             const hitWindowWidthDeg = Math.max(0.5, (hitWindow.halfWidthCCW || 0) + (hitWindow.halfWidthCW || 0));
-            const effectiveExp = Math.max(1.15, Math.min(2.2, baseAngleExp * Math.pow(hitWindowWidthDeg / 8.0, 0.25)));
+            const effectiveExp = Math.max(1.25, Math.min(3.2, baseAngleExp * Math.pow(hitWindowWidthDeg / 8.0, windowAlpha)));
 
             if (edgeErrorDeg < maxAngleErr) {
                 score = Math.max(1, Math.min(99, Math.round(100 * Math.pow(1 - edgeErrorDeg / maxAngleErr, effectiveExp))));

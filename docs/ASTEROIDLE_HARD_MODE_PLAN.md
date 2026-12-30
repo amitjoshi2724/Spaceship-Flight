@@ -308,18 +308,20 @@ All five adjustments below have been signed off, implemented, verified, and depl
 - **Planned Fix (Unified with 9.5 — Pure Angular Scoring)**:
   - Score misses directly from the **Edge Angle Error $\Delta\theta_{\text{edge}}$** (degrees from the closer endpoint of the valid hit-angle window $[\theta_{\min}, \theta_{\max}]$ computed in Section 9.5)—100% independent of screen size, zoom, resolution, and shot distance:
     - Direct Hit ($\Delta\theta_{\text{edge}} = 0^\circ$): **`100 PTS`**
-    - Miss ($\Delta\theta_{\text{edge}} > 0^\circ$): fixed `35°` cutoff with hit-window-adjusted curve steepness $p(W) = \operatorname{clamp}\!\left(1.6 \cdot (W / 8^\circ)^{0.25},\; 1.15,\; 2.2\right)$ where $W = \theta_{\max} - \theta_{\min}$:
+    - Miss ($\Delta\theta_{\text{edge}} > 0^\circ$): fixed `30°` cutoff with hit-window-adjusted curve steepness $p(W) = \operatorname{clamp}\!\left(2.0 \cdot (W / 8^\circ)^{0.30},\; 1.25,\; 3.2\right)$ where $W = \theta_{\max} - \theta_{\min}$:
       $$\text{score} = \begin{cases} \operatorname{clamp}\!\left(\operatorname{round}\!\left(100 \cdot \left(1 - \dfrac{\Delta\theta_{\text{edge}}}{\theta_{\max}}\right)^{p(W)}\right),\; 1,\; 99\right) & \text{if } \Delta\theta_{\text{edge}} < \theta_{\max} \\ 0 & \text{if } \Delta\theta_{\text{edge}} \ge \theta_{\max} \end{cases}$$
-      with `maxScoringAngleErrorDeg = 35` and base `angleScoreExponent = 1.6` in `HARD_MODE_CONFIG`.
+      with `maxScoringAngleErrorDeg = 30`, `angleScoreExponent = 2.0`, and `angleWindowAlpha = 0.30` in `HARD_MODE_CONFIG`.
   - **Expected score curve (same at any screen size or shot distance):**
-    | Edge Angle Error ($\Delta\theta_{\text{edge}}$) | Narrow `3°` Rock ($p \approx 1.25$) | Typical `8°` Rock ($p = 1.60$) | Wide `16°` Rock ($p \approx 1.90$) |
-    | :---: | :---: | :---: | :---: |
-    | `0°` (Direct Hit) | `100` | `100` | `100` |
-    | `5°` | `82` | `78` | `74` |
-    | `10°` | `66` | `58` | `51` |
-    | **`15°`** | **`50`** | **`41`** | **`34`** |
-    | `25°` | `21` | `13` | `9` |
-    | `≥ 35°` | `0` | `0` | `0` |
+    | Edge Angle Error ($\Delta\theta_{\text{edge}}$) | Tiny `2.5°` ($p=1.41$) | Small `5°` ($p=1.74$) | Typical `8°` ($p=2.00$) | Medium `12°` ($p=2.26$) | Close `18°` ($p=2.55$) |
+    | :---: | :---: | :---: | :---: | :---: | :---: |
+    | `0°` (Direct Hit) | `100` | `100` | `100` | `100` | `100` |
+    | `3°` | `86` | `83` | `81` | `79` | `76` |
+    | `5°` | `77` | `73` | `69` | `66` | `63` |
+    | `10°` | `56` | `49` | `44` | `40` | `36` |
+    | **`15°`** | **`38`** | **`30`** | **`25`** | **`21`** | **`17`** |
+    | `20°` | `21` | `15` | `11` | `8` | `6` |
+    | `25°` | `8` | `4` | `3` | `2` | `1` |
+    | `≥ 30°` | `0` | `0` | `0` | `0` | `0` |
   - Applied to **all Asteroidle puzzles (2024–2026 + 2027+)**—does not alter any puzzle seed or asteroid trajectory, and does not overwrite already-saved historical scores.
 
 ### 9.4 Airtight Grazing Collision Detection Audit & Fix
