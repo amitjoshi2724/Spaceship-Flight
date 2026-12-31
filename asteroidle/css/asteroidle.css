@@ -246,11 +246,11 @@
 
 .vel-readout {
   min-width: auto !important;
+  text-shadow: none !important;
 }
 
 .vel-readout.vel-slow {
   color: #fbbf24 !important;
-  text-shadow: 0 0 8px rgba(251, 191, 36, 0.5);
 }
 
 .vel-readout.vel-std {
@@ -259,7 +259,6 @@
 
 .vel-readout.vel-fast {
   color: #34d399 !important;
-  text-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
 }
 
 .badge-sublabel {

@@ -2478,8 +2478,7 @@ class AsteroidleEngine {
         }
 
         ctx.fillStyle = accentColor;
-        ctx.shadowColor = accentColor;
-        ctx.shadowBlur = 6;
+        ctx.shadowBlur = 0;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(label, badgeX, badgeY + 0.5);
